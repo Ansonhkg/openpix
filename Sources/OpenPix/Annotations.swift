@@ -82,10 +82,45 @@ extension Overlay {
     }
     return best
   }
+  func rectangle(for target: Target) -> CGRect? {
+    switch target {
+    case .selection: return selection
+    case .box(let i): return boxes.indices.contains(i) ? boxes[i] : nil
+    default: return nil
+    }
+  }
+  var rectangleAtCursor: Segment? {
+    guard active, !background, !shooting, !exporting, anchor == nil else { return nil }
+    let target: Target
+    if selection?.contains(cursor) == true {
+      target = .selection
+    } else if let i = boxes.lastIndex(where: { $0.contains(cursor) }) {
+      target = .box(i)
+    } else {
+      return nil
+    }
+    return segments.first { $0.target == target }
+  }
+  var handles: [Segment] {
+    guard active, !shooting, !exporting, !background, anchor == nil,
+      let line = edit?.line ?? hit ?? rectangleAtCursor
+    else { return [] }
+    guard rectangle(for: line.target) != nil else { return [line] }
+    if line.target == .selection && animatedRect != nil { return [] }
+    return segments.filter { $0.target == line.target }
+  }
   func drawHandle() {
-    guard !shooting, !exporting, !background, let line = edit?.line ?? hit else { return }
-    let p = line.closest(to: cursor)
-    let length = min(26, max(10, line.span.upperBound - line.span.lowerBound))
+    for line in handles {
+      let isEdge = rectangle(for: line.target) != nil
+      let p =
+        isEdge
+        ? CGPoint(x: (line.a.x + line.b.x) / 2, y: (line.a.y + line.b.y) / 2)
+        : line.closest(to: cursor)
+      drawPill(line, at: p, edge: isEdge)
+    }
+  }
+  private func drawPill(_ line: Segment, at p: CGPoint, edge: Bool) {
+    let length = min(26, max(7, line.span.upperBound - line.span.lowerBound - (edge ? 12 : 0)))
     let size = line.vertical ? CGSize(width: 7, height: length) : CGSize(width: length, height: 7)
     let center = CGPoint(
       x: max(size.width / 2, min(bounds.width - size.width / 2, p.x)),
@@ -115,6 +150,28 @@ extension Overlay {
     held.append((s.a, s.b))
     return Segment(target: t, a: s.a, b: s.b)
   }
+  func showDeletionMenu(for line: Segment) {
+    let menu = NSMenu()
+    let item = menu.addItem(
+      withTitle: "Delete", action: #selector(deleteAnnotation(_:)), keyEquivalent: "")
+    item.target = self
+    item.representedObject = line
+    item.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
+    #if DEBUG
+      if inspectMenu?(menu) == true { return }
+    #endif
+    // The screen overlay normally sits above standard popup menus.
+    let original = window?.level
+    window?.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue - 1)
+    defer { if let original { window?.level = original } }
+    menu.popUp(positioning: nil, at: cursor, in: self)
+  }
+  @objc private func deleteAnnotation(_ sender: NSMenuItem) {
+    guard let line = sender.representedObject as? Segment,
+      segments.contains(where: { $0.target == line.target && $0.a == line.a && $0.b == line.b })
+    else { return }
+    removeLine(line)
+  }
   func removeLine(_ line: Segment) {
     switch detach(line).target {
     case .xGuide(let i): xs.remove(at: i)
@@ -133,6 +190,7 @@ extension Overlay {
     var line: Segment
     var point: CGPoint
     let right: Bool
+    let translate: Bool
   }
   func moveLine() {
     guard var e = edit else { return }
@@ -143,8 +201,7 @@ extension Overlay {
       guard hypot(dx, dy) >= 3 else { return }
       edit = nil
       anchor = e.point
-      selection = nil
-      snapDrag = nil
+      keepSelection()
       free = true
       updateSelection()
       return
@@ -161,6 +218,47 @@ extension Overlay {
       rect = CGRect(
         x: min(line.a.x, line.b.x), y: min(line.a.y, line.b.y),
         width: abs(line.b.x - line.a.x), height: abs(line.b.y - line.a.y))
+    }
+    if !e.translate, rectangle(for: line.target) != nil {
+      let minimum: CGFloat = 1
+      var next = rect
+      if line.vertical {
+        if line.coordinate == rect.minX {
+          next.origin.x = max(0, min(rect.maxX - minimum, rect.minX + dx))
+          next.size.width = rect.maxX - next.minX
+        } else {
+          next.size.width = min(bounds.width - rect.minX, max(minimum, rect.width + dx))
+        }
+      } else if line.coordinate == rect.minY {
+        next.origin.y = max(0, min(rect.maxY - minimum, rect.minY + dy))
+        next.size.height = rect.maxY - next.minY
+      } else {
+        next.size.height = min(bounds.height - rect.minY, max(minimum, rect.height + dy))
+      }
+      if case .box(let i) = line.target {
+        boxes[i] = next
+      } else {
+        selection = next
+        if snapDrag != nil {
+          snapDrag = SnapDrag(
+            start: next.origin, end: CGPoint(x: next.maxX, y: next.maxY), square: false)
+        }
+      }
+      let x = line.coordinate == rect.minX ? next.minX : next.maxX
+      let y = line.coordinate == rect.minY ? next.minY : next.maxY
+      if line.vertical {
+        e.line = Segment(
+          target: line.target, a: CGPoint(x: x, y: next.minY), b: CGPoint(x: x, y: next.maxY))
+      } else {
+        e.line = Segment(
+          target: line.target, a: CGPoint(x: next.minX, y: y), b: CGPoint(x: next.maxX, y: y))
+      }
+      e.point = CGPoint(
+        x: e.point.x + (line.vertical ? x - line.coordinate : 0),
+        y: e.point.y + (line.vertical ? 0 : y - line.coordinate))
+      edit = e
+      needsDisplay = true
+      return
     }
     let x = max(-rect.minX, min(bounds.width - rect.maxX, dx))
     let y = max(-rect.minY, min(bounds.height - rect.maxY, dy))

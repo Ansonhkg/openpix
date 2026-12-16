@@ -24,7 +24,15 @@ final class Overlay: NSView {
   var animatedRect: CGRect?
   var snapTimer: Timer?
   private var pendingPin: Pin?
-  private var previousSelection: CGRect?
+  func keepSelection() {
+    if let selection, !selection.isEmpty { boxes.append(selection) }
+    selection = nil
+    snapDrag = nil
+    stopAnimation()
+  }
+  #if DEBUG
+    var inspectMenu: ((NSMenu) -> Bool)?
+  #endif
   struct SnapDrag {
     let start: CGPoint
     let end: CGPoint
@@ -43,7 +51,7 @@ final class Overlay: NSView {
   var hover: Pin? {
     guard active, !background, !shooting, !exporting, edit == nil, hit == nil,
       anchor == nil || pendingPin != nil,
-      !(selection?.contains(cursor) ?? false)
+      rectangleAtCursor == nil
     else { return nil }
     let pin = pendingPin ?? Pin(point: cursor, bounds: distances())
     return pins.contains(pin) ? nil : pin
@@ -195,7 +203,7 @@ final class Overlay: NSView {
           return
         }
         pendingPin = nil
-        if let previousSelection { boxes.append(previousSelection) }
+        keepSelection()
       }
       selection = pixels.selection(
         anchor, cursor, threshold: threshold, xs: xs, ys: ys, square: shift, snap: released && !free
@@ -228,21 +236,16 @@ final class Overlay: NSView {
     point(event)
     stopAnimation()
     free = event.type == .rightMouseDown
-    if !event.modifierFlags.contains(.command), let line = hit {
-      edit = Edit(line: line, point: cursor, right: free)
+    let target = hit ?? (free ? rectangleAtCursor : nil)
+    if !event.modifierFlags.contains(.command), let line = target {
+      edit = Edit(
+        line: line, point: cursor, right: free, translate: event.modifierFlags.contains(.option))
       needsDisplay = true
       return
     }
-    previousSelection = event.modifierFlags.contains(.command) ? selection : nil
     pendingPin = nil
     if !shooting {
-      snapDrag = nil
-      if !free && !(selection?.contains(cursor) ?? false) {
-        pendingPin = Pin(point: cursor, bounds: distances())
-      } else {
-        if let previousSelection { boxes.append(previousSelection) }
-        selection = nil
-      }
+      if free { keepSelection() } else { pendingPin = Pin(point: cursor, bounds: distances()) }
     }
     anchor = cursor
     needsDisplay = true
@@ -253,7 +256,7 @@ final class Overlay: NSView {
       point(event)
       if let e = edit {
         edit = nil
-        if e.right { removeLine(e.line) }
+        if e.right { showDeletionMenu(for: e.line) }
         needsDisplay = true
         return
       }
@@ -266,8 +269,7 @@ final class Overlay: NSView {
       let area = crop(start, cursor)
       if area.width >= 1 && area.height >= 1 { save(area) }
     } else if let pin = pendingPin {
-      if let selection { boxes.append(selection) }
-      selection = nil
+      keepSelection()
       if !pins.contains(pin) { pins.append(pin) }
     } else if start == cursor || selection?.isEmpty == true {
       selection = nil
@@ -278,7 +280,6 @@ final class Overlay: NSView {
       animateSnap(from: raw)
     }
     pendingPin = nil
-    previousSelection = nil
     needsDisplay = true
   }
   override func rightMouseDown(with event: NSEvent) { mouseDown(with: event) }

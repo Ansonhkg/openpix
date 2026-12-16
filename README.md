@@ -34,13 +34,15 @@ Quit old copies of OpenPix. Open only the new signed app. Select Measure. Screen
 | Input | Result |
 | --- | --- |
 | Move the pointer | Measure to the nearest visible boundaries on both axes. |
-| Hover over a line | Show its white drag handle. Drag a rectangle edge to move the whole rectangle. |
-| Right-click a line | Delete that guide, distance, crosshair arm, or rectangle. |
+| Hover over a line | Drag its white handle to move the line. |
+| Hover over a rectangle | Drag one of the four white handles to resize that side. |
+| Option-drag an edge | Move the entire rectangle. |
+| Right-click a line or rectangle | Select **Delete** to remove only that item. Dismiss the menu to keep it. |
 | L | Toggle **Stop at drawn lines**. The menu saves this setting. |
 | Click | Pin the crosshairs and size label at the pointer. |
-| Drag | Follow the pointer. Snap to object edges and guides only when you release the mouse button. |
+| Drag | Add a rectangle and keep previous measurements. Snap on release. |
 | Right-drag | Select without snapping. |
-| Command-drag | Keep the previous selection and add another. |
+| Command-drag | Start a new rectangle even if the pointer is on an existing line. |
 | Hold Space during a drag | Move the selection. |
 | T | Cycle four contrast thresholds. Each press snaps the last left-drag again from its original bounds. Right-drag selections stay fixed. |
 | Hold Shift | Show crosshairs. Drag to make a square. |

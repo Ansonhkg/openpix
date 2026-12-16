@@ -97,7 +97,7 @@ final class Controller: NSObject, NSApplicationDelegate {
   }
   @objc func help() {
     alert(
-      "Command-Shift-F opens the overlay. Press again to fade measurements and work in other apps. Press once more to resume. Click to pin a measurement. Drag and release to snap. Right-drag for free selection. Shift constrains a square. Command-drag adds a selection.\n\nDrag the white handle to move a measurement. Right-click a line to remove it. L toggles distance limits at drawn lines.\n\nT changes tolerance and snaps the last selection again. H and V hold distances. Shift-H and Shift-V add guides. Delete clears measurements. Shift-Delete clears guides.\n\nReturn copies dimensions. Command-S saves a screenshot. B keeps the marks visible while you work. Esc clears and closes the overlay."
+      "Command-Shift-F opens the overlay. Press again to fade measurements and work in other apps. Press once more to resume. Click to pin a measurement. Drag and release to snap. Right-drag for free selection. Shift constrains a square. Each drag keeps previous rectangles.\n\nDrag a white handle to resize one side. Option-drag an edge to move the rectangle. Right-click and select Delete to remove one measurement. L toggles distance limits at drawn lines.\n\nT changes tolerance and snaps the last selection again. H and V hold distances. Shift-H and Shift-V add guides. Delete clears measurements. Shift-Delete clears guides.\n\nReturn copies dimensions. Command-S saves a screenshot. B keeps the marks visible while you work. Esc clears and closes the overlay."
     )
   }
   @objc func quit() { NSApp.terminate(nil) }

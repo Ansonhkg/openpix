@@ -131,9 +131,23 @@
         mouse(.leftMouseDragged, toX, toY)
         mouse(.leftMouseUp, toX, toY)
       }
-      func erase(_ x: Int, _ y: Int) {
+      func context(_ x: Int, _ y: Int) -> NSMenu? {
+        var captured: NSMenu?
+        o.inspectMenu = {
+          captured = $0
+          return true
+        }
         mouse(.rightMouseDown, x, y)
         mouse(.rightMouseUp, x, y)
+        o.inspectMenu = nil
+        return captured
+      }
+      func erase(_ x: Int, _ y: Int) {
+        guard let menu = context(x, y), menu.item(at: 0)?.title == "Delete" else {
+          check(false, "Missing context menu at \(x) \(y)")
+          return
+        }
+        menu.performActionForItem(at: 0)
       }
       mouse(.mouseMoved, 100, 100)
       key(kVK_ANSI_V, "v")
@@ -174,6 +188,26 @@
       check(
         o.held.last?.0 == CGPoint(x: 100, y: 125) && o.held.last?.1 == CGPoint(x: 550, y: 125),
         "Drag line keeps length")
+      var trackedMenu = false
+      o.inspectMenu = { menu in
+        let cancel: @MainActor @Sendable () -> Void = {
+          trackedMenu = menu.item(at: 0)?.title == "Delete"
+          menu.cancelTracking()
+        }
+        let dismiss = Timer(timeInterval: 0.15, repeats: false) { _ in
+          MainActor.assumeIsolated { cancel() }
+        }
+        RunLoop.main.add(dismiss, forMode: .eventTracking)
+        return false
+      }
+      mouse(.rightMouseDown, 300, 125)
+      mouse(.rightMouseUp, 300, 125)
+      o.inspectMenu = nil
+      check(trackedMenu && o.held.count == 3, "Native context menu opened and cancelled")
+      let cancelled = context(300, 125)
+      check(
+        cancelled?.item(at: 0)?.title == "Delete" && o.held.count == 3,
+        "Dismiss Delete menu without removing line")
       erase(300, 125)
       check(
         o.held.count == 2 && o.held[0].0.x == 100 && o.held[1].0.x == 550,
@@ -258,6 +292,7 @@
       check(o.selection?.size == CGSize(width: 100, height: 100) && o.shift, "Shift drag")
       mouse(.leftMouseUp, 200, 140, .shift)
       check(o.selection != nil && o.selection?.width == o.selection?.height, "Square after release")
+      key(kVK_Delete, "\u{7f}")
       mouse(.rightMouseDown, 130, 160)
       mouse(.rightMouseDragged, 549, 200)
       mouse(.rightMouseUp, 549, 200)
@@ -285,12 +320,19 @@
         check(o.animatedRect == nil, "Reduce Motion skips animation")
       }
       mouse(.mouseMoved, 310, 164)
+      o.notice = ""
+      check(o.handles.count == 4, "Four handles on snapped rectangle")
       render("rectangle-handle")
-      dragLine(310, 164, 330, 184)
+      func translate(_ x: Int, _ y: Int, _ dx: Int, _ dy: Int) {
+        mouse(.leftMouseDown, x, y, .option)
+        mouse(.leftMouseDragged, x + dx, y + dy, .option)
+        mouse(.leftMouseUp, x + dx, y + dy, .option)
+      }
+      translate(310, 164, 20, 20)
       check(
         o.selection == CGRect(x: 155, y: 184, width: 410, height: 32),
-        "Move snapped rectangle as a unit")
-      dragLine(330, 184, 310, 164)
+        "Option-drag moves entire rectangle")
+      translate(330, 184, -20, -20)
       mouse(.mouseMoved, 300, 180)
       key(kVK_ANSI_T, "t")
       key(kVK_ANSI_T, "t")
@@ -327,16 +369,46 @@
       } else {
         check(false, "PNG crop")
       }
-      mouse(.leftMouseDown, 30, 30, .command)
-      mouse(.leftMouseDragged, 60, 60, .command)
-      mouse(.leftMouseUp, 60, 60, .command)
-      check(o.boxes.first?.width == 410 && o.selection?.width == 30, "Multiple objects")
-      dragLine(320, 164, 330, 174)
+      // Two ordinary drags around different visible objects. No modifier keys.
+      let first = CGRect(x: 135, y: 164, width: 410, height: 32)
+      let second = CGRect(x: 585, y: 42, width: 44, height: 32)
+      dragLine(570, 30, 645, 82)
+      check(o.boxes == [first] && o.selection == second, "Second snap keeps first without Command")
+      try? await Task.sleep(for: .milliseconds(200))
+      mouse(.mouseMoved, 300, 180)
+      check(o.handles.count == 4, "Four handles on earlier rectangle")
+      o.notice = ""
+      render("two-rectangles")
+      dragLine(340, 164, 350, 140)
       check(
-        o.boxes.first?.minY == 174 && o.selection?.width == 30,
-        "Move earlier box without disturbing newest")
-      erase(330, 174)
-      check(o.boxes.isEmpty && o.selection?.width == 30, "Delete earlier box")
+        o.boxes.first == CGRect(x: 135, y: 140, width: 410, height: 56),
+        "Top edge keeps bottom fixed")
+      dragLine(340, 196, 360, 222)
+      check(
+        o.boxes.first == CGRect(x: 135, y: 140, width: 410, height: 82),
+        "Bottom edge keeps top fixed")
+      dragLine(135, 180, 100, 175)
+      check(
+        o.boxes.first == CGRect(x: 100, y: 140, width: 445, height: 82),
+        "Left edge keeps right fixed")
+      dragLine(545, 180, 490, 196)
+      check(
+        o.boxes.first == CGRect(x: 100, y: 140, width: 390, height: 82) && o.selection == second,
+        "Right edge keeps left and second measurement fixed")
+      render("resized")
+      dragLine(585, 58, 575, 55)
+      check(
+        o.selection == CGRect(x: 575, y: 42, width: 54, height: 32), "Resize most recent selection")
+      dragLine(575, 58, 660, 58)
+      check(o.selection == CGRect(x: 628, y: 42, width: 1, height: 32), "Prevent edge inversion")
+      let boxMenu = context(300, 180)
+      check(
+        boxMenu?.item(at: 0)?.title == "Delete" && o.boxes.count == 1,
+        "Rectangle context menu waits for Delete")
+      boxMenu?.performActionForItem(at: 0)
+      check(o.boxes.isEmpty && o.selection?.width == 1, "Delete only earlier rectangle")
+      erase(629, 58)
+      check(o.selection == nil, "Delete latest rectangle via menu")
       mouse(.leftMouseDown, 130, 160)
       mouse(.leftMouseUp, 549, 200)
       key(kVK_ANSI_V, "V", .shift)
