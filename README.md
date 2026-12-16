@@ -44,10 +44,12 @@ Quit old copies of OpenPix. Open only the new signed app. Select Measure. Screen
 | Right-drag | Select without snapping. |
 | Command-drag | Start a new rectangle even if the pointer is on an existing line. |
 | Hold Space during a drag | Move the selection. |
-| T | Cycle four contrast thresholds. Each press snaps the last left-drag again from its original bounds. Right-drag selections stay fixed. |
+| T | Hover over a snapped rectangle or its edge and cycle its four tolerance levels. Each rectangle keeps its own setting. On empty space, change the default for new measurements. Right-drag selections stay fixed. |
 | Hold Shift | Show crosshairs. Drag to make a square. |
-| H or V | Keep a horizontal or vertical distance visible. |
-| Shift-H or Shift-V | Add a horizontal or vertical guide. Two parallel guides show their separation. |
+| G | Toggle blue guides. They cross the entire display and ignore visible objects and drawn lines. Click to place both guides. |
+| H or V | Keep one horizontal or vertical distance. In blue mode place a full-width or full-height guide. |
+| Right-click a measurement line | Select **Extend to Blue Guide** to replace it with a full guide. |
+| Shift-H or Shift-V | Add a full-width or full-height blue guide. Two parallel guides show their separation. |
 | Delete | Clear measurements on this display. |
 | Shift-Delete | Clear guides on this display. |
 | Return | Copy the selected size or pointer distances as `410, 32`. |

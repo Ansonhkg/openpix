@@ -88,6 +88,7 @@ final class Controller: NSObject, NSApplicationDelegate {
     add(
       "Show physical pixels", #selector(units),
       checked: UserDefaults.standard.bool(forKey: "physical"))
+    add("Blue guides    G", #selector(toggleGuides), checked: guideMode)
     add("Stop at drawn lines    L", #selector(toggleLines), checked: stopAtLines)
     add("Use teal lines", #selector(color), checked: UserDefaults.standard.bool(forKey: "cyan"))
     menu.addItem(.separator())
@@ -97,13 +98,19 @@ final class Controller: NSObject, NSApplicationDelegate {
   }
   @objc func help() {
     alert(
-      "Command-Shift-F opens the overlay. Press again to fade measurements and work in other apps. Press once more to resume. Click to pin a measurement. Drag and release to snap. Right-drag for free selection. Shift constrains a square. Each drag keeps previous rectangles.\n\nDrag a white handle to resize one side. Option-drag an edge to move the rectangle. Right-click and select Delete to remove one measurement. L toggles distance limits at drawn lines.\n\nT changes tolerance and snaps the last selection again. H and V hold distances. Shift-H and Shift-V add guides. Delete clears measurements. Shift-Delete clears guides.\n\nReturn copies dimensions. Command-S saves a screenshot. B keeps the marks visible while you work. Esc clears and closes the overlay."
+      "Command-Shift-F opens the overlay. Press again to fade measurements and work in other apps. Press once more to resume. Click to pin a measurement. Drag and release to snap. Right-drag for free selection. Shift constrains a square. Each drag keeps previous rectangles.\n\nDrag a white handle to resize one side. Option-drag an edge to move the rectangle. Right-click and select Delete to remove one measurement. L toggles distance limits at drawn lines.\n\nHover over a rectangle and press T to change only its tolerance. G switches to full-screen blue guides. H and V hold distances. Shift-H and Shift-V add guides. Delete clears measurements. Shift-Delete clears guides.\n\nReturn copies dimensions. Command-S saves a screenshot. B keeps the marks visible while you work. Esc clears and closes the overlay."
     )
   }
   @objc func quit() { NSApp.terminate(nil) }
   func flip(_ key: String) {
     let defaults = UserDefaults.standard
     defaults.set(!defaults.bool(forKey: key), forKey: key)
+    menu()
+    overlays.forEach { $0.needsDisplay = true }
+  }
+  var guideMode = false
+  @objc func toggleGuides() {
+    guideMode.toggle()
     menu()
     overlays.forEach { $0.needsDisplay = true }
   }
@@ -234,7 +241,7 @@ final class Controller: NSObject, NSApplicationDelegate {
         o.pins = prior.pins
         o.selection = prior.selection
         o.snapDrag = prior.snapDrag
-        o.boxes = prior.boxes
+        o.savedBoxes = prior.savedBoxes
       }
     }
     menu()

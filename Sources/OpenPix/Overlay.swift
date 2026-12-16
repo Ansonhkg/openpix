@@ -14,7 +14,16 @@ final class Overlay: NSView {
   weak var controller: Controller?
   var cursor = CGPoint.zero
   var xs = [CGFloat](), ys = [CGFloat]()
-  var held = [(CGPoint, CGPoint)](), boxes = [CGRect]()
+  var held = [(CGPoint, CGPoint)]()
+  struct SavedBox {
+    var rect: CGRect
+    var drag: SnapDrag?
+  }
+  var savedBoxes = [SavedBox]()
+  var boxes: [CGRect] { savedBoxes.map(\.rect) }
+  var animationTarget: Target = .selection
+  var guideMode: Bool { controller?.guideMode == true }
+  static let guideBlue = NSColor(srgbRed: 0.06, green: 0.55, blue: 1, alpha: 1)
   struct Pin: Equatable {
     let point: CGPoint
     let bounds: CGRect
@@ -25,7 +34,9 @@ final class Overlay: NSView {
   var snapTimer: Timer?
   private var pendingPin: Pin?
   func keepSelection() {
-    if let selection, !selection.isEmpty { boxes.append(selection) }
+    if let selection, !selection.isEmpty {
+      savedBoxes.append(SavedBox(rect: selection, drag: snapDrag))
+    }
     selection = nil
     snapDrag = nil
     stopAnimation()
@@ -37,19 +48,47 @@ final class Overlay: NSView {
     let start: CGPoint
     let end: CGPoint
     let square: Bool
+    var level: Int
   }
   var snapDrag: SnapDrag?
-  func resnap() {
-    guard let drag = snapDrag, selection != nil else { return }
-    let old = animatedRect ?? selection
-    selection = pixels.selection(
-      drag.start, drag.end, threshold: threshold, xs: xs, ys: ys, square: drag.square, snap: true)
-    animateSnap(from: old)
+  var hoveredBox: Target? {
+    if let target = hit?.target, rectangle(for: target) != nil { return target }
+    return rectangleAtCursor?.target
+  }
+  func cycleTolerance() {
+    // Target a single rectangle without changing the default for new measurements.
+    let target = hoveredBox ?? (snapDrag?.end == cursor && anchor == nil ? .selection : nil)
+    guard let target, anchor == nil else {
+      level = (level + 1) % Self.thresholds.count
+      updateSelection()
+      message("Tolerance \(level+1) of 4")
+      return
+    }
+    let original: SnapDrag?
+    if case .box(let i) = target { original = savedBoxes[i].drag } else { original = snapDrag }
+    guard var drag = original else {
+      message("Free selection • no snapping")
+      return
+    }
+    let old =
+      animationTarget == target ? animatedRect ?? rectangle(for: target) : rectangle(for: target)
+    drag.level = (drag.level + 1) % Self.thresholds.count
+    let rect = pixels.selection(
+      drag.start, drag.end, threshold: Self.thresholds[drag.level],
+      xs: xs, ys: ys, square: drag.square, snap: true)
+    if case .box(let i) = target {
+      savedBoxes[i] = SavedBox(rect: rect, drag: drag)
+    } else {
+      selection = rect
+      snapDrag = drag
+    }
+    animateSnap(from: old, target: target)
+    message("Rectangle tolerance \(drag.level+1) of 4")
   }
   // Freeze the visible reading without turning it into a permanent click pin.
   var frozenHover: Pin?
   var hover: Pin? {
-    guard active, !background, !shooting, !exporting, edit == nil, hit == nil,
+    guard !guideMode, active, !background, !shooting, !exporting, edit == nil, hit == nil,
       anchor == nil || pendingPin != nil,
       rectangleAtCursor == nil
     else { return nil }
@@ -60,7 +99,8 @@ final class Overlay: NSView {
   var shift = false, free = false, background = false, shooting = false, moving = false
   var active = false, exporting = false
   var level = 1
-  var threshold: Int { [5, 12, 40, 80][level] }
+  static let thresholds = [5, 12, 40, 80]
+  var threshold: Int { Self.thresholds[level] }
   var notice = ""
   var noticeTimer: Timer?
   var defaults: UserDefaults { .standard }
@@ -90,6 +130,7 @@ final class Overlay: NSView {
     needsDisplay = true
   }
   func distances() -> CGRect {
+    if guideMode { return bounds }
     let stops = limits()
     let x = pixels.span(cursor, horizontal: true, threshold: threshold, guides: stops.xs)
     let y = pixels.span(cursor, horizontal: false, threshold: threshold, guides: stops.ys)
@@ -100,7 +141,7 @@ final class Overlay: NSView {
   func sizeString(_ rect: CGRect, separator: String = " × ") -> String {
     "\(Int((rect.width*factor).rounded()))\(separator)\(Int((rect.height*factor).rounded()))"
   }
-  func line(_ a: CGPoint, _ b: CGPoint, caps: Bool = false) {
+  func line(_ a: CGPoint, _ b: CGPoint, caps: Bool = false, color: NSColor? = nil) {
     let path = NSBezierPath()
     path.move(to: a)
     path.line(to: b)
@@ -112,7 +153,7 @@ final class Overlay: NSView {
         path.line(to: CGPoint(x: p.x + dx, y: p.y + dy))
       }
     }
-    ink.setStroke()
+    (color ?? ink).setStroke()
     path.lineWidth = 1
     path.stroke()
   }
@@ -154,8 +195,10 @@ final class Overlay: NSView {
       NSColor(white: 0.5, alpha: 1.0 / 255).setFill()
       dirtyRect.fill(using: .copy)
     }
-    for x in xs { line(CGPoint(x: x, y: 0), CGPoint(x: x, y: bounds.height)) }
-    for y in ys { line(CGPoint(x: 0, y: y), CGPoint(x: bounds.width, y: y)) }
+    for x in xs {
+      line(CGPoint(x: x, y: 0), CGPoint(x: x, y: bounds.height), color: Self.guideBlue)
+    }
+    for y in ys { line(CGPoint(x: 0, y: y), CGPoint(x: bounds.width, y: y), color: Self.guideBlue) }
     for (a, b) in intervals(xs) {
       label(String(Int(((b - a) * factor).rounded())), CGPoint(x: (a + b) / 2 - 30, y: 26))
     }
@@ -169,17 +212,27 @@ final class Overlay: NSView {
         String(Int((hypot(a.x - b.x, a.y - b.y) * factor).rounded())),
         CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2))
     }
-    let shown = exporting || background ? selection : (animatedRect ?? selection)
-    for rect in boxes + [shown].compactMap({ $0 }) {
+    var displayed = boxes
+    if let selection { displayed.append(selection) }
+    if !exporting && !background, let animatedRect {
+      switch animationTarget {
+      case .selection where selection != nil: displayed[displayed.count - 1] = animatedRect
+      case .box(let i) where savedBoxes.indices.contains(i): displayed[i] = animatedRect
+      default: break
+      }
+    }
+    for rect in displayed {
       ink.setStroke()
       NSBezierPath(rect: rect).stroke()
       label(sizeString(rect), CGPoint(x: rect.midX - 45, y: rect.maxY))
     }
     if background, let frozenHover { drawPin(frozenHover) }
     guard active && !background && !exporting else { return }
-    if shift || shooting {
-      line(CGPoint(x: 0, y: cursor.y), CGPoint(x: bounds.width, y: cursor.y))
-      line(CGPoint(x: cursor.x, y: 0), CGPoint(x: cursor.x, y: bounds.height))
+    let showBlue = guideMode && !shooting && edit == nil && anchor == nil
+    if shift || shooting || showBlue {
+      let color = showBlue ? Self.guideBlue : ink
+      line(CGPoint(x: 0, y: cursor.y), CGPoint(x: bounds.width, y: cursor.y), color: color)
+      line(CGPoint(x: cursor.x, y: 0), CGPoint(x: cursor.x, y: bounds.height), color: color)
     }
     if let hover { drawPin(hover) }
     drawHandle()
@@ -269,12 +322,17 @@ final class Overlay: NSView {
       let area = crop(start, cursor)
       if area.width >= 1 && area.height >= 1 { save(area) }
     } else if let pin = pendingPin {
-      keepSelection()
-      if !pins.contains(pin) { pins.append(pin) }
+      if guideMode {
+        addGuide(vertical: true, point: pin.point)
+        addGuide(vertical: false, point: pin.point)
+      } else {
+        keepSelection()
+        if !pins.contains(pin) { pins.append(pin) }
+      }
     } else if start == cursor || selection?.isEmpty == true {
       selection = nil
     } else if !free {
-      snapDrag = SnapDrag(start: start, end: cursor, square: shift)
+      snapDrag = SnapDrag(start: start, end: cursor, square: shift, level: level)
       let raw = pixels.selection(
         start, cursor, threshold: threshold, xs: [], ys: [], square: shift, snap: false)
       animateSnap(from: raw)
@@ -300,6 +358,13 @@ final class Overlay: NSView {
       return true
     }
     return super.performKeyEquivalent(with: event)
+  }
+  func addGuide(vertical: Bool, point: CGPoint) {
+    if vertical {
+      if !xs.contains(point.x) { xs.append(point.x) }
+    } else if !ys.contains(point.y) {
+      ys.append(point.y)
+    }
   }
   func guide(_ point: CGFloat, _ low: CGFloat, _ high: CGFloat, vertical: Bool) -> CGFloat {
     var nearest = point - low < high - point ? low : high
@@ -335,12 +400,15 @@ final class Overlay: NSView {
         controller?.stopAtLines == true ? "Stop at drawn lines on" : "Stop at drawn lines off")
     case kVK_ANSI_B: if anchor == nil { controller?.suspend() }
     case kVK_Space: moving = anchor != nil
-    case kVK_ANSI_T:
-      level = (level + 1) % 4
-      if anchor == nil { resnap() } else { updateSelection() }
-      message("Tolerance \(level+1) of 4")
+    case kVK_ANSI_T: cycleTolerance()
+    case kVK_ANSI_G:
+      guard anchor == nil else { return }
+      controller?.toggleGuides()
+      message(guideMode ? "Blue guides • H or V" : "Measure to edges")
     case kVK_ANSI_H:
-      if modified {
+      if guideMode {
+        addGuide(vertical: false, point: cursor)
+      } else if modified {
         let d = distances()
         let y = guide(cursor.y, d.minY, d.maxY, vertical: false)
         if !ys.contains(y) { ys.append(y) }
@@ -349,7 +417,9 @@ final class Overlay: NSView {
         held.append((CGPoint(x: d.minX, y: cursor.y), CGPoint(x: d.maxX, y: cursor.y)))
       }
     case kVK_ANSI_V:
-      if modified {
+      if guideMode {
+        addGuide(vertical: true, point: cursor)
+      } else if modified {
         let d = distances()
         let x = guide(cursor.x, d.minX, d.maxX, vertical: true)
         if !xs.contains(x) { xs.append(x) }
@@ -366,7 +436,7 @@ final class Overlay: NSView {
         stopAnimation()
         pins.removeAll()
         held.removeAll()
-        boxes.removeAll()
+        savedBoxes.removeAll()
         snapDrag = nil
         selection = nil
         anchor = nil

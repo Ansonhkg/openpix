@@ -149,6 +149,50 @@
         }
         menu.performActionForItem(at: 0)
       }
+      mouse(.mouseMoved, 300, 180)
+      key(kVK_ANSI_H, "h")
+      let convert = context(200, 180)
+      if let entry = convert?.indexOfItem(withTitle: "Extend to Blue Guide"), entry >= 0 {
+        convert?.performActionForItem(at: entry)
+      }
+      check(o.held.isEmpty && o.ys == [180], "Convert a short red measurement to a blue guide")
+      key(kVK_Delete, "\u{7f}", .shift)
+      mouse(.mouseMoved, 200, 180)
+      key(kVK_ANSI_V, "v")
+      mouse(.mouseMoved, 300, 180)
+      key(kVK_ANSI_G, "g")
+      check(guideMode && o.distances() == o.bounds, "G ignores both pixel and drawn edges")
+      key(kVK_ANSI_H, "h")
+      key(kVK_ANSI_V, "v")
+      check(
+        o.xs == [300] && o.ys == [180] && o.held.count == 1,
+        "H and V create full guides in blue mode")
+      key(kVK_ANSI_G, "g")
+      check(!guideMode, "G restores normal distances")
+      mouse(.mouseMoved, 300, 100)
+      o.notice = ""
+      render("blue-guides")
+      if let rep = preview(o) {
+        let scale = Int(w.backingScaleFactor)
+        let samples = [(5, 180), (674, 180), (300, 5), (300, 354)]
+        check(
+          samples.allSatisfy { x, y in
+            guard let c = rep.colorAt(x: x * scale, y: y * scale)?.usingColorSpace(.sRGB) else {
+              return false
+            }
+            return c.blueComponent > 0.8 && c.redComponent < 0.35
+          }, "Blue lines reach all four display edges")
+      } else {
+        check(false, "Blue preview")
+      }
+      key(kVK_Delete, "\u{7f}", .shift)
+      key(kVK_Delete, "\u{7f}")
+      key(kVK_ANSI_G, "g")
+      mouse(.leftMouseDown, 250, 170)
+      mouse(.leftMouseUp, 250, 170)
+      check(o.xs == [250] && o.ys == [170] && o.pins.isEmpty, "Click places two full guides")
+      key(kVK_ANSI_G, "g")
+      key(kVK_Delete, "\u{7f}", .shift)
       mouse(.mouseMoved, 100, 100)
       key(kVK_ANSI_V, "v")
       mouse(.mouseMoved, 550, 100)
@@ -379,6 +423,31 @@
       check(o.handles.count == 4, "Four handles on earlier rectangle")
       o.notice = ""
       render("two-rectangles")
+      key(kVK_ANSI_T, "t")
+      key(kVK_ANSI_T, "t")
+      let shadow = CGRect(x: 132, y: 161, width: 416, height: 38)
+      check(
+        o.boxes == [shadow] && o.savedBoxes.first?.drag?.level == 0 && o.selection == second
+          && o.snapDrag?.level == 2 && o.level == 2,
+        "T changes only earlier rectangle under pointer")
+      try? await Task.sleep(for: .milliseconds(200))
+      render("independent-tolerance")
+      mouse(.mouseMoved, 585, 56)
+      key(kVK_ANSI_T, "t")
+      check(
+        o.snapDrag?.level == 3 && o.savedBoxes.first?.drag?.level == 0 && o.boxes == [shadow],
+        "T at newest rectangle edge leaves earlier tolerance intact")
+      mouse(.mouseMoved, 300, 180)
+      key(kVK_ANSI_T, "t")
+      check(
+        o.boxes == [first] && o.savedBoxes.first?.drag?.level == 1 && o.snapDrag?.level == 3
+          && o.level == 2, "Each rectangle resumes its own cycle")
+      mouse(.mouseMoved, 30, 300)
+      key(kVK_ANSI_T, "t")
+      check(
+        o.level == 3 && o.savedBoxes.first?.drag?.level == 1 && o.snapDrag?.level == 3,
+        "Empty-space T affects only new measurements")
+      for _ in 0..<3 { key(kVK_ANSI_T, "t") }
       dragLine(340, 164, 350, 140)
       check(
         o.boxes.first == CGRect(x: 135, y: 140, width: 410, height: 56),

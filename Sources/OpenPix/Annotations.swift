@@ -106,7 +106,7 @@ extension Overlay {
       let line = edit?.line ?? hit ?? rectangleAtCursor
     else { return [] }
     guard rectangle(for: line.target) != nil else { return [line] }
-    if line.target == .selection && animatedRect != nil { return [] }
+    if line.target == animationTarget && animatedRect != nil { return [] }
     return segments.filter { $0.target == line.target }
   }
   func drawHandle() {
@@ -157,6 +157,14 @@ extension Overlay {
     item.target = self
     item.representedObject = line
     item.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
+    switch line.target {
+    case .pin, .distance:
+      let convert = menu.addItem(
+        withTitle: "Extend to Blue Guide", action: #selector(extendGuide(_:)), keyEquivalent: "")
+      convert.target = self
+      convert.representedObject = line
+    default: break
+    }
     #if DEBUG
       if inspectMenu?(menu) == true { return }
     #endif
@@ -165,6 +173,14 @@ extension Overlay {
     window?.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue - 1)
     defer { if let original { window?.level = original } }
     menu.popUp(positioning: nil, at: cursor, in: self)
+  }
+  @objc private func extendGuide(_ sender: NSMenuItem) {
+    guard let line = sender.representedObject as? Segment,
+      segments.contains(where: { $0.target == line.target && $0.a == line.a && $0.b == line.b })
+    else { return }
+    removeLine(line)
+    addGuide(vertical: line.vertical, point: line.a)
+    needsDisplay = true
   }
   @objc private func deleteAnnotation(_ sender: NSMenuItem) {
     guard let line = sender.representedObject as? Segment,
@@ -177,7 +193,9 @@ extension Overlay {
     case .xGuide(let i): xs.remove(at: i)
     case .yGuide(let i): ys.remove(at: i)
     case .distance(let i): held.remove(at: i)
-    case .box(let i): boxes.remove(at: i)
+    case .box(let i):
+      stopAnimation()
+      savedBoxes.remove(at: i)
     case .selection:
       selection = nil
       snapDrag = nil
@@ -235,14 +253,18 @@ extension Overlay {
       } else {
         next.size.height = min(bounds.height - rect.minY, max(minimum, rect.height + dy))
       }
+      func resized(_ drag: SnapDrag?) -> SnapDrag? {
+        drag.map {
+          SnapDrag(
+            start: next.origin, end: CGPoint(x: next.maxX, y: next.maxY), square: false,
+            level: $0.level)
+        }
+      }
       if case .box(let i) = line.target {
-        boxes[i] = next
+        savedBoxes[i] = SavedBox(rect: next, drag: resized(savedBoxes[i].drag))
       } else {
         selection = next
-        if snapDrag != nil {
-          snapDrag = SnapDrag(
-            start: next.origin, end: CGPoint(x: next.maxX, y: next.maxY), square: false)
-        }
+        snapDrag = resized(snapDrag)
       }
       let x = line.coordinate == rect.minX ? next.minX : next.maxX
       let y = line.coordinate == rect.minY ? next.minY : next.maxY
@@ -269,11 +291,18 @@ extension Overlay {
     case .xGuide(let i): xs[i] = a.x
     case .yGuide(let i): ys[i] = a.y
     case .distance(let i): held[i] = (a, b)
-    case .box(let i): boxes[i] = rect.offsetBy(dx: x, dy: y)
+    case .box(let i):
+      let drag = savedBoxes[i].drag
+      savedBoxes[i] = SavedBox(
+        rect: rect.offsetBy(dx: x, dy: y),
+        drag: drag.map {
+          SnapDrag(start: moved($0.start), end: moved($0.end), square: $0.square, level: $0.level)
+        })
     case .selection:
       selection = rect.offsetBy(dx: x, dy: y)
       if let drag = snapDrag {
-        snapDrag = SnapDrag(start: moved(drag.start), end: moved(drag.end), square: drag.square)
+        snapDrag = SnapDrag(
+          start: moved(drag.start), end: moved(drag.end), square: drag.square, level: drag.level)
       }
     case .pin: break
     }
@@ -289,9 +318,10 @@ extension Overlay {
     snapTimer = nil
     animatedRect = nil
   }
-  func animateSnap(from start: CGRect?) {
+  func animateSnap(from start: CGRect?, target: Target = .selection) {
     stopAnimation()
-    guard let start, let end = selection, start != end,
+    animationTarget = target
+    guard let start, let end = rectangle(for: target), start != end,
       !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     else { return }
     animatedRect = start
