@@ -6,7 +6,9 @@ OpenPix is an MIT-licensed screen ruler for macOS. Measure objects and gaps in a
 
 **Press ⌘⇧F to measure. Press it again to fade the marks. Press it once more to resume. Escape closes the overlay.**
 
-![Two pinned measurements on a sample canvas](Assets/measurements.png)
+[![OpenPix compares button heights, gaps, and heading alignment on the Vite website](Assets/OpenPix-preview.webp)](https://raw.githubusercontent.com/Ansonhkg/openpix/main/Assets/OpenPix-Launch.mp4)
+
+[**Watch the launch video with sound**](https://raw.githubusercontent.com/Ansonhkg/openpix/main/Assets/OpenPix-Launch.mp4) · 27 seconds · 1080p
 
 [Agent quick start](#agent-quick-start) · [Keyboard shortcuts](#keyboard-shortcuts) · [Mouse controls](#mouse-controls) · [Examples](#examples) · [Build](#build) · [Tests](#tests)
 
@@ -86,6 +88,8 @@ When you need an earlier measurement, read its label directly. Hovering changes 
 | Right-click a held distance or crosshair arm | Choose **Extend to Blue Guide** to replace that line with a guide across the display. |
 
 ## Examples
+
+![Two pinned measurements on a sample canvas](Assets/measurements.png)
 
 ### Measure the gap between two lines
 
