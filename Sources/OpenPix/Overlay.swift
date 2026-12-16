@@ -22,6 +22,17 @@ final class Overlay: NSView {
   var pins = [Pin]()
   private var pendingPin: Pin?
   private var previousSelection: CGRect?
+  struct SnapDrag {
+    let start: CGPoint
+    let end: CGPoint
+    let square: Bool
+  }
+  var snapDrag: SnapDrag?
+  func resnap() {
+    guard let drag = snapDrag, selection != nil else { return }
+    selection = pixels.selection(
+      drag.start, drag.end, threshold: threshold, xs: xs, ys: ys, square: drag.square, snap: true)
+  }
   // Freeze the visible reading without turning it into a permanent click pin.
   var frozenHover: Pin?
   var hover: Pin? {
@@ -207,6 +218,7 @@ final class Overlay: NSView {
     previousSelection = event.modifierFlags.contains(.command) ? selection : nil
     pendingPin = nil
     if !shooting {
+      snapDrag = nil
       if !free && !(selection?.contains(cursor) ?? false) {
         pendingPin = Pin(point: cursor, bounds: distances())
       } else {
@@ -232,6 +244,8 @@ final class Overlay: NSView {
       if !pins.contains(pin) { pins.append(pin) }
     } else if start == cursor || selection?.isEmpty == true {
       selection = nil
+    } else if !free {
+      snapDrag = SnapDrag(start: start, end: cursor, square: shift)
     }
     pendingPin = nil
     previousSelection = nil
@@ -286,7 +300,7 @@ final class Overlay: NSView {
     case kVK_Space: moving = anchor != nil
     case kVK_ANSI_T:
       level = (level + 1) % 4
-      updateSelection()
+      if anchor == nil { resnap() } else { updateSelection() }
       message("Tolerance \(level+1) of 4")
     case kVK_ANSI_H:
       if modified {
@@ -315,6 +329,7 @@ final class Overlay: NSView {
         pins.removeAll()
         held.removeAll()
         boxes.removeAll()
+        snapDrag = nil
         selection = nil
         anchor = nil
       }

@@ -65,6 +65,9 @@
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
       c.setFillColor(red: 0.095, green: 0.095, blue: 0.095, alpha: 1)
       c.fill(CGRect(x: 0, y: 0, width: 680, height: 360))
+      // A faint three-point surround is visible at the lowest tolerance.
+      c.setFillColor(red: 0.126, green: 0.126, blue: 0.126, alpha: 1)
+      c.fill(CGRect(x: 132, y: 161, width: 416, height: 38))
       c.setFillColor(red: 0.27, green: 0.34, blue: 0.47, alpha: 1)
       c.fill(CGRect(x: 135, y: 164, width: 410, height: 32))
       // An off-centre mark detects vertical inversion in the flipped view.
@@ -191,6 +194,8 @@
       mouse(.rightMouseDragged, 549, 200)
       mouse(.rightMouseUp, 549, 200)
       check(o.selection?.size == CGSize(width: 419, height: 40), "Free drag")
+      for _ in 0..<4 { key(kVK_ANSI_T, "t") }
+      check(o.selection?.size == CGSize(width: 419, height: 40), "T preserves free selection")
       mouse(.leftMouseDown, 130, 160)
       mouse(.leftMouseDragged, 549, 200)
       check(
@@ -198,6 +203,21 @@
         "Drag follows pointer until release")
       mouse(.leftMouseUp, 549, 200)
       check(o.selection == CGRect(x: 135, y: 164, width: 410, height: 32), "Snap")
+      mouse(.mouseMoved, 300, 180)
+      key(kVK_ANSI_T, "t")
+      key(kVK_ANSI_T, "t")
+      check(
+        o.selection == CGRect(x: 132, y: 161, width: 416, height: 38),
+        "T expands released snap to shadow after pointer moves")
+      render("tolerance-low")
+      key(kVK_ANSI_T, "t")
+      check(
+        o.selection == CGRect(x: 135, y: 164, width: 410, height: 32),
+        "T drops shadow using original drag")
+      render("tolerance-normal")
+      key(kVK_ANSI_T, "t")
+      check(
+        o.level == 2 && o.selection?.width == 410, "Tolerance cycle returns to original selection")
       key(kVK_Return, "\r")
       check(board.string(forType: .string) == "410, 32", "Copy to isolated pasteboard")
       board.releaseGlobally()

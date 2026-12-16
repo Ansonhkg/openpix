@@ -85,3 +85,45 @@ func referenceImage() throws {
     #expect(text.contains(String(error.code)))
   }
 }
+
+@Test(arguments: [1, 2]) func narrowStrokesAndDescenders(_ scale: Int) throws {
+  let c = try #require(
+    CGContext(
+      data: nil, width: 300 * scale, height: 120 * scale, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+  )
+  c.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+  c.setFillColor(red: 0.1, green: 0.1, blue: 0.1, alpha: 1)
+  c.fill(CGRect(x: 0, y: 0, width: 300, height: 120))
+  c.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+  for x in stride(from: 20, to: 260, by: 10) {
+    c.fill(CGRect(x: x, y: 48, width: 6, height: 18))
+  }
+  c.fill(CGRect(x: 30, y: 42, width: 2, height: 14))
+  c.fill(CGRect(x: 250, y: 60, width: 2, height: 15))
+  c.fill(CGRect(x: 271, y: 49, width: 2, height: 2))
+  c.fill(CGRect(x: 12, y: 69, width: 2, height: 2))
+  let image = try #require(c.makeImage())
+  let p = try #require(Pixels(image, size: CGSize(width: 300, height: 120)))
+  let box = p.selection(
+    CGPoint(x: 287, y: 96), CGPoint(x: 5, y: 30), threshold: 12, xs: [], ys: [], square: false,
+    snap: true)
+  #expect(box == CGRect(x: 12, y: 45, width: 261, height: 33))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["OPENPIX_TEXT_REFERENCE"] != nil))
+func twoLineText() throws {
+  guard let path = ProcessInfo.processInfo.environment["OPENPIX_TEXT_REFERENCE"] else { return }
+  let src = try #require(CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil))
+  let image = try #require(CGImageSourceCreateImageAtIndex(src, 0, nil))
+  let p = try #require(Pixels(image, size: CGSize(width: 290, height: 62)))
+  // Leave out the existing vertical guide at the far left of the reference.
+  let box = p.selection(
+    CGPoint(x: 3, y: 2), CGPoint(x: 277, y: 60), threshold: 12, xs: [], ys: [], square: false,
+    snap: true)
+  print("Text reference in points", box)
+  #expect(abs(box.minX - 6) <= 0.5)
+  #expect(abs(box.maxX - 269) <= 0.5)
+  #expect(abs(box.minY - 5) <= 0.5)
+  #expect(abs(box.maxY - 57.5) <= 0.5)
+}

@@ -68,14 +68,63 @@ struct Pixels {
     return lo...hi
   }
 
+  // A box around text often has no continuous edge. Sample its perimeter,
+  // then trim the background to the first connected pixels on each side.
+  private func enclosedContent(_ rect: CGRect, threshold: Int) -> CGRect? {
+    let x0 = max(0, Int((rect.minX * sx).rounded(.down)))
+    let x1 = min(width, Int((rect.maxX * sx).rounded(.up)))
+    let y0 = max(0, Int((rect.minY * sy).rounded(.down)))
+    let y1 = min(height, Int((rect.maxY * sy).rounded(.up)))
+    guard x1 - x0 >= 3, y1 - y0 >= 3 else { return nil }
+    var samples = [Int]()
+    for k in 0..<32 {
+      let x = x0 + (x1 - x0 - 1) * k / 31
+      let y = y0 + (y1 - y0 - 1) * k / 31
+      samples += [y0 * width + x, (y1 - 1) * width + x, y * width + x0, y * width + x1 - 1]
+    }
+    // Select a representative border color even if one corner is covered.
+    let candidates = [samples[0], samples[1], samples[124], samples[125], samples[64]]
+    func support(_ i: Int) -> Int {
+      samples.reduce(0) { $0 + (contrast(i, $1) < threshold ? 1 : 0) }
+    }
+    guard let base = candidates.max(by: { support($0) < support($1) }),
+      support(base) * 10 >= samples.count * 9
+    else { return nil }
+
+    func ink(_ x: Int, _ y: Int) -> Bool {
+      let i = y * width + x
+      guard contrast(base, i) >= threshold else { return false }
+      return (x + 1 < x1 && contrast(base, i + 1) >= threshold)
+        || (x > x0 && contrast(base, i - 1) >= threshold)
+        || (y + 1 < y1 && contrast(base, i + width) >= threshold)
+        || (y > y0 && contrast(base, i - width) >= threshold)
+    }
+    func row(_ y: Int) -> Bool {
+      for x in x0..<x1 where ink(x, y) { return true }
+      return false
+    }
+    guard let top = (y0..<y1).first(where: row),
+      let bottom = (top..<y1).last(where: row)
+    else { return nil }
+    func column(_ x: Int) -> Bool {
+      for y in top...bottom where ink(x, y) { return true }
+      return false
+    }
+    guard let left = (x0..<x1).first(where: column),
+      let right = (left..<x1).last(where: column)
+    else { return nil }
+    // A clipped shape needs the original outward edge search.
+    guard left > x0, right < x1 - 1, top > y0, bottom < y1 - 1 else { return nil }
+    return CGRect(
+      x: CGFloat(left) / sx, y: CGFloat(top) / sy,
+      width: CGFloat(right + 1 - left) / sx, height: CGFloat(bottom + 1 - top) / sy)
+  }
+
   // Vote along each side. A short text stroke should not beat a long object edge.
   func edge(
     _ value: CGFloat, range: ClosedRange<CGFloat>, xAxis: Bool,
-    threshold: Int, guides: [CGFloat], inward: CGFloat
+    threshold: Int, inward: CGFloat
   ) -> CGFloat {
-    if let g = guides.min(by: { abs($0 - value) < abs($1 - value) }), abs(g - value) <= 8 {
-      return g
-    }
     let scale = xAxis ? sx : sy
     let other = xAxis ? sy : sx
     // Search farther inside the drag than outside. Stop before the opposite half.
@@ -113,12 +162,25 @@ struct Pixels {
   ) -> CGRect {
     var x = min(a.x, b.x)...max(a.x, b.x)
     var y = min(a.y, b.y)...max(a.y, b.y)
+    let content =
+      snap
+      ? enclosedContent(
+        CGRect(
+          x: x.lowerBound, y: y.lowerBound,
+          width: x.upperBound - x.lowerBound, height: y.upperBound - y.lowerBound),
+        threshold: threshold) : nil
     func adjust(_ r: ClosedRange<CGFloat>, _ other: ClosedRange<CGFloat>, _ axis: Bool)
       -> ClosedRange<CGFloat>
     {
       func match(_ n: CGFloat) -> CGFloat {
-        edge(
-          n, range: other, xAxis: axis, threshold: threshold, guides: axis ? xs : ys,
+        let guides = axis ? xs : ys
+        if let g = guides.min(by: { abs($0 - n) < abs($1 - n) }), abs(g - n) <= 8 { return g }
+        if let content {
+          if axis { return n == r.lowerBound ? content.minX : content.maxX }
+          return n == r.lowerBound ? content.minY : content.maxY
+        }
+        return edge(
+          n, range: other, xAxis: axis, threshold: threshold,
           inward: (r.upperBound - n) + (r.lowerBound - n))
       }
       let l = match(r.lowerBound)

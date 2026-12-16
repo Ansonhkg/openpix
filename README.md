@@ -39,7 +39,7 @@ Quit old copies of OpenPix. Open only the new signed app. Select Measure. Screen
 | Right-drag | Select without snapping. |
 | Command-drag | Keep the previous selection and add another. |
 | Hold Space during a drag | Move the selection. |
-| T | Cycle four contrast thresholds. The default returns on capture. |
+| T | Cycle four contrast thresholds. Each press snaps the last left-drag again from its original bounds. Right-drag selections stay fixed. |
 | Hold Shift | Show crosshairs. Drag to make a square. |
 | H or V | Keep a horizontal or vertical distance visible. |
 | Shift-H or Shift-V | Add a horizontal or vertical guide. Two parallel guides show their separation. |
@@ -57,7 +57,7 @@ The menu also controls line color and units. Measurements use points by default.
 
 Each activation captures one still image per display in memory. The desktop remains visible under the measurement lines. Detection and PNG export use the still image from activation. To refresh changing content, enter background mode and resume. The app does not transmit captures. Only a user save writes a screen image to disk.
 
-OpenPix compares RGB channels along each axis with both the preceding pixel and the starting pixel. A drag samples rows and columns along each side. It favors aligned edges near the drag and searches up to 96 points inside it. A guide within eight points takes priority. Results can differ on shadows, rounded corners, text, gradients and dense layouts. A drag stays on one display.
+OpenPix compares RGB channels along each axis with both the preceding pixel and the starting pixel. If the drag encloses content on a uniform background, OpenPix trims the empty margins around the visible pixels. This includes short letter strokes. For clipped objects and complex backgrounds, it samples rows and columns along each side. It favors aligned edges near the drag and searches up to 96 points inside it. A guide within eight points takes priority. Results can differ on shadows, rounded corners, text, gradients and dense layouts. A drag stays on one display.
 
 ## Verification
 
