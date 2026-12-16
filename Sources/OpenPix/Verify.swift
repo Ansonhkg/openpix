@@ -125,6 +125,74 @@
             to: URL(fileURLWithPath: name + ".png"))
         } catch { failed = true }
       }
+      func dragLine(_ x: Int, _ y: Int, _ toX: Int, _ toY: Int) {
+        mouse(.mouseMoved, x, y)
+        mouse(.leftMouseDown, x, y)
+        mouse(.leftMouseDragged, toX, toY)
+        mouse(.leftMouseUp, toX, toY)
+      }
+      func erase(_ x: Int, _ y: Int) {
+        mouse(.rightMouseDown, x, y)
+        mouse(.rightMouseUp, x, y)
+      }
+      mouse(.mouseMoved, 100, 100)
+      key(kVK_ANSI_V, "v")
+      mouse(.mouseMoved, 550, 100)
+      key(kVK_ANSI_V, "v")
+      mouse(.mouseMoved, 300, 100)
+      check(
+        o.distances().minX == 100 && o.distances().maxX == 550,
+        "Vertical distances stop horizontal measurements")
+      key(kVK_ANSI_H, "h")
+      check(
+        o.held.last?.0 == CGPoint(x: 100, y: 100) && o.held.last?.1 == CGPoint(x: 550, y: 100),
+        "H ends exactly at prior lines")
+      mouse(.mouseMoved, 300, 125)
+      check(o.distances().minY == 100, "Horizontal distance stops vertical measurement")
+      mouse(.mouseMoved, 60, 125)
+      check(o.distances().minY == 0, "Short segment does not extend past its ends")
+      mouse(.mouseMoved, 300, 100)
+      key(kVK_ANSI_L, "l")
+      check(!stopAtLines && o.distances().width == 680, "L disables drawn barriers")
+      key(kVK_ANSI_L, "l")
+      o.notice = ""
+      check(
+        stopAtLines && o.hit?.target == .distance(2), "L restores barriers and hover finds line")
+      render("handle")
+      if let rep = preview(o),
+        let color = rep.colorAt(
+          x: Int(w.backingScaleFactor) * 300, y: Int(w.backingScaleFactor) * 100)?.usingColorSpace(
+            .sRGB)
+      {
+        check(
+          color.redComponent > 0.9 && color.greenComponent > 0.9 && color.blueComponent > 0.9,
+          "White handle on hover")
+      } else {
+        check(false, "White handle")
+      }
+      dragLine(300, 100, 300, 125)
+      check(
+        o.held.last?.0 == CGPoint(x: 100, y: 125) && o.held.last?.1 == CGPoint(x: 550, y: 125),
+        "Drag line keeps length")
+      erase(300, 125)
+      check(
+        o.held.count == 2 && o.held[0].0.x == 100 && o.held[1].0.x == 550,
+        "Right click deletes one distance")
+      mouse(.mouseMoved, 320, 100)
+      key(kVK_ANSI_V, "V", .shift)
+      dragLine(320, 75, 400, 75)
+      check(o.xs == [400], "Drag vertical guide")
+      erase(400, 75)
+      check(o.xs.isEmpty && o.held.count == 2, "Delete just one guide")
+      key(kVK_Delete, "\u{7f}")
+      mouse(.mouseMoved, 230, 180)
+      mouse(.leftMouseDown, 230, 180)
+      mouse(.leftMouseUp, 230, 180)
+      erase(260, 180)
+      check(
+        o.pins.isEmpty && o.held.count == 1 && o.held.first?.0.x == 230,
+        "Remove only the targeted pin arm")
+      key(kVK_Delete, "\u{7f}")
       mouse(.mouseMoved, 230, 180)
       check(o.distances() == CGRect(x: 135, y: 164, width: 410, height: 32), "Pointer dimensions")
       render("hover")
@@ -196,6 +264,8 @@
       check(o.selection?.size == CGSize(width: 419, height: 40), "Free drag")
       for _ in 0..<4 { key(kVK_ANSI_T, "t") }
       check(o.selection?.size == CGSize(width: 419, height: 40), "T preserves free selection")
+      erase(250, 160)
+      check(o.selection == nil, "Right click deletes a rectangle")
       mouse(.leftMouseDown, 130, 160)
       mouse(.leftMouseDragged, 549, 200)
       check(
@@ -203,17 +273,37 @@
         "Drag follows pointer until release")
       mouse(.leftMouseUp, 549, 200)
       check(o.selection == CGRect(x: 135, y: 164, width: 410, height: 32), "Snap")
+      if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        check(o.animatedRect?.width == 419, "Snap starts at release bounds")
+        try? await Task.sleep(for: .milliseconds(50))
+        check(
+          (o.animatedRect?.width ?? 0) > 410 && (o.animatedRect?.width ?? 419) < 419,
+          "Intermediate snap frame")
+        try? await Task.sleep(for: .milliseconds(180))
+        check(o.animatedRect == nil && o.snapTimer == nil, "Snap animation finishes")
+      } else {
+        check(o.animatedRect == nil, "Reduce Motion skips animation")
+      }
+      mouse(.mouseMoved, 310, 164)
+      render("rectangle-handle")
+      dragLine(310, 164, 330, 184)
+      check(
+        o.selection == CGRect(x: 155, y: 184, width: 410, height: 32),
+        "Move snapped rectangle as a unit")
+      dragLine(330, 184, 310, 164)
       mouse(.mouseMoved, 300, 180)
       key(kVK_ANSI_T, "t")
       key(kVK_ANSI_T, "t")
       check(
         o.selection == CGRect(x: 132, y: 161, width: 416, height: 38),
         "T expands released snap to shadow after pointer moves")
+      try? await Task.sleep(for: .milliseconds(200))
       render("tolerance-low")
       key(kVK_ANSI_T, "t")
       check(
         o.selection == CGRect(x: 135, y: 164, width: 410, height: 32),
         "T drops shadow using original drag")
+      try? await Task.sleep(for: .milliseconds(200))
       render("tolerance-normal")
       key(kVK_ANSI_T, "t")
       check(
@@ -241,6 +331,12 @@
       mouse(.leftMouseDragged, 60, 60, .command)
       mouse(.leftMouseUp, 60, 60, .command)
       check(o.boxes.first?.width == 410 && o.selection?.width == 30, "Multiple objects")
+      dragLine(320, 164, 330, 174)
+      check(
+        o.boxes.first?.minY == 174 && o.selection?.width == 30,
+        "Move earlier box without disturbing newest")
+      erase(330, 174)
+      check(o.boxes.isEmpty && o.selection?.width == 30, "Delete earlier box")
       mouse(.leftMouseDown, 130, 160)
       mouse(.leftMouseUp, 549, 200)
       key(kVK_ANSI_V, "V", .shift)

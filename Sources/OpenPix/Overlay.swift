@@ -20,6 +20,9 @@ final class Overlay: NSView {
     let bounds: CGRect
   }
   var pins = [Pin]()
+  var edit: Edit?
+  var animatedRect: CGRect?
+  var snapTimer: Timer?
   private var pendingPin: Pin?
   private var previousSelection: CGRect?
   struct SnapDrag {
@@ -30,13 +33,15 @@ final class Overlay: NSView {
   var snapDrag: SnapDrag?
   func resnap() {
     guard let drag = snapDrag, selection != nil else { return }
+    let old = animatedRect ?? selection
     selection = pixels.selection(
       drag.start, drag.end, threshold: threshold, xs: xs, ys: ys, square: drag.square, snap: true)
+    animateSnap(from: old)
   }
   // Freeze the visible reading without turning it into a permanent click pin.
   var frozenHover: Pin?
   var hover: Pin? {
-    guard active, !background, !shooting, !exporting,
+    guard active, !background, !shooting, !exporting, edit == nil, hit == nil,
       anchor == nil || pendingPin != nil,
       !(selection?.contains(cursor) ?? false)
     else { return nil }
@@ -77,8 +82,9 @@ final class Overlay: NSView {
     needsDisplay = true
   }
   func distances() -> CGRect {
-    let x = pixels.span(cursor, horizontal: true, threshold: threshold, guides: xs)
-    let y = pixels.span(cursor, horizontal: false, threshold: threshold, guides: ys)
+    let stops = limits()
+    let x = pixels.span(cursor, horizontal: true, threshold: threshold, guides: stops.xs)
+    let y = pixels.span(cursor, horizontal: false, threshold: threshold, guides: stops.ys)
     return CGRect(
       x: x.lowerBound, y: y.lowerBound, width: x.upperBound - x.lowerBound,
       height: y.upperBound - y.lowerBound)
@@ -155,7 +161,8 @@ final class Overlay: NSView {
         String(Int((hypot(a.x - b.x, a.y - b.y) * factor).rounded())),
         CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2))
     }
-    for rect in boxes + [selection].compactMap({ $0 }) {
+    let shown = exporting || background ? selection : (animatedRect ?? selection)
+    for rect in boxes + [shown].compactMap({ $0 }) {
       ink.setStroke()
       NSBezierPath(rect: rect).stroke()
       label(sizeString(rect), CGPoint(x: rect.midX - 45, y: rect.maxY))
@@ -167,6 +174,7 @@ final class Overlay: NSView {
       line(CGPoint(x: cursor.x, y: 0), CGPoint(x: cursor.x, y: bounds.height))
     }
     if let hover { drawPin(hover) }
+    drawHandle()
     if shooting, let anchor {
       NSColor.white.setStroke()
       NSBezierPath(rect: crop(anchor, cursor)).stroke()
@@ -204,6 +212,10 @@ final class Overlay: NSView {
         y: max(0, min(bounds.height, start.y + next.y - cursor.y)))
     }
     cursor = next
+    if edit != nil {
+      moveLine()
+      return
+    }
     shift = event.modifierFlags.contains(.shift)
     updateSelection(released: event.type == .leftMouseUp)
   }
@@ -214,7 +226,13 @@ final class Overlay: NSView {
   override func mouseDown(with event: NSEvent) {
     controller?.focus(self)
     point(event)
+    stopAnimation()
     free = event.type == .rightMouseDown
+    if !event.modifierFlags.contains(.command), let line = hit {
+      edit = Edit(line: line, point: cursor, right: free)
+      needsDisplay = true
+      return
+    }
     previousSelection = event.modifierFlags.contains(.command) ? selection : nil
     pendingPin = nil
     if !shooting {
@@ -231,6 +249,15 @@ final class Overlay: NSView {
   }
   override func mouseDragged(with event: NSEvent) { point(event) }
   override func mouseUp(with event: NSEvent) {
+    if edit != nil {
+      point(event)
+      if let e = edit {
+        edit = nil
+        if e.right { removeLine(e.line) }
+        needsDisplay = true
+        return
+      }
+    }
     guard let start = anchor else { return }
     point(event)
     anchor = nil
@@ -246,6 +273,9 @@ final class Overlay: NSView {
       selection = nil
     } else if !free {
       snapDrag = SnapDrag(start: start, end: cursor, square: shift)
+      let raw = pixels.selection(
+        start, cursor, threshold: threshold, xs: [], ys: [], square: shift, snap: false)
+      animateSnap(from: raw)
     }
     pendingPin = nil
     previousSelection = nil
@@ -260,7 +290,8 @@ final class Overlay: NSView {
   }
   override func keyUp(with event: NSEvent) { if event.keyCode == kVK_Space { moving = false } }
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    if event.modifierFlags.contains(.command), event.keyCode == kVK_ANSI_S {
+    if edit == nil, event.modifierFlags.contains(.command), event.keyCode == kVK_ANSI_S {
+      stopAnimation()
       pendingPin = nil
       shooting = true
       anchor = nil
@@ -295,7 +326,12 @@ final class Overlay: NSView {
       if event.keyCode == kVK_Return { save(bounds) }
       return
     }
+    guard edit == nil else { return }
     switch Int(event.keyCode) {
+    case kVK_ANSI_L:
+      controller?.toggleLines()
+      message(
+        controller?.stopAtLines == true ? "Stop at drawn lines on" : "Stop at drawn lines off")
     case kVK_ANSI_B: if anchor == nil { controller?.suspend() }
     case kVK_Space: moving = anchor != nil
     case kVK_ANSI_T:
@@ -326,6 +362,7 @@ final class Overlay: NSView {
         ys.removeAll()
       } else {
         pendingPin = nil
+        stopAnimation()
         pins.removeAll()
         held.removeAll()
         boxes.removeAll()

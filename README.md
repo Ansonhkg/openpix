@@ -34,6 +34,9 @@ Quit old copies of OpenPix. Open only the new signed app. Select Measure. Screen
 | Input | Result |
 | --- | --- |
 | Move the pointer | Measure to the nearest visible boundaries on both axes. |
+| Hover over a line | Show its white drag handle. Drag a rectangle edge to move the whole rectangle. |
+| Right-click a line | Delete that guide, distance, crosshair arm, or rectangle. |
+| L | Toggle **Stop at drawn lines**. The menu saves this setting. |
 | Click | Pin the crosshairs and size label at the pointer. |
 | Drag | Follow the pointer. Snap to object edges and guides only when you release the mouse button. |
 | Right-drag | Select without snapping. |
@@ -50,6 +53,10 @@ Quit old copies of OpenPix. Open only the new signed app. Select Measure. Screen
 | Command-Shift-F | Open, fade, or resume the overlay. |
 | B | Fade the overlay and pass clicks through to the underlying app. Select **Resume measurement** from the menu to refresh the capture. |
 | Escape | Cancel screenshot mode or close the overlay. |
+
+To measure between two vertical lines, move the pointer between them and press **H**. With **Stop at drawn lines** on, the measurement stops at the nearest crossing lines or visible pixel edges. Press **V** for the other axis. Only segments that cross the measurement path count. Turn the setting off to measure pixel edges alone. Rectangle snapping to guides stays available in either mode.
+
+OpenPix animates the outline for 160 milliseconds after a snap. It respects the macOS Reduce Motion setting.
 
 The menu also controls line color and units. Measurements use points by default. Select **Show physical pixels** for capture pixels. PNG files use the display backing scale.
 

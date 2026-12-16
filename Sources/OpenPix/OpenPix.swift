@@ -88,6 +88,7 @@ final class Controller: NSObject, NSApplicationDelegate {
     add(
       "Show physical pixels", #selector(units),
       checked: UserDefaults.standard.bool(forKey: "physical"))
+    add("Stop at drawn lines    L", #selector(toggleLines), checked: stopAtLines)
     add("Use teal lines", #selector(color), checked: UserDefaults.standard.bool(forKey: "cyan"))
     menu.addItem(.separator())
     add("Keyboard controls", #selector(help))
@@ -96,7 +97,7 @@ final class Controller: NSObject, NSApplicationDelegate {
   }
   @objc func help() {
     alert(
-      "Command-Shift-F opens the overlay. Press again to fade measurements and work in other apps. Press once more to resume. Click to pin a measurement. Drag and release to snap. Right-drag for free selection. Shift constrains a square. Command-drag adds a selection.\n\nT changes tolerance and snaps the last selection again. H and V hold distances. Shift-H and Shift-V add guides. Delete clears measurements. Shift-Delete clears guides.\n\nReturn copies dimensions. Command-S saves a screenshot. B keeps the marks visible while you work. Esc clears and closes the overlay."
+      "Command-Shift-F opens the overlay. Press again to fade measurements and work in other apps. Press once more to resume. Click to pin a measurement. Drag and release to snap. Right-drag for free selection. Shift constrains a square. Command-drag adds a selection.\n\nDrag the white handle to move a measurement. Right-click a line to remove it. L toggles distance limits at drawn lines.\n\nT changes tolerance and snaps the last selection again. H and V hold distances. Shift-H and Shift-V add guides. Delete clears measurements. Shift-Delete clears guides.\n\nReturn copies dimensions. Command-S saves a screenshot. B keeps the marks visible while you work. Esc clears and closes the overlay."
     )
   }
   @objc func quit() { NSApp.terminate(nil) }
@@ -105,6 +106,19 @@ final class Controller: NSObject, NSApplicationDelegate {
     defaults.set(!defaults.bool(forKey: key), forKey: key)
     menu()
     overlays.forEach { $0.needsDisplay = true }
+  }
+  private var testStops = true
+  var stopAtLines: Bool {
+    smoke ? testStops : !UserDefaults.standard.bool(forKey: "ignoreDrawnLines")
+  }
+  @objc func toggleLines() {
+    if smoke {
+      testStops.toggle()
+      menu()
+      overlays.forEach { $0.needsDisplay = true }
+    } else {
+      flip("ignoreDrawnLines")
+    }
   }
   @objc func units() { flip("physical") }
   @objc func color() { flip("cyan") }
@@ -128,6 +142,7 @@ final class Controller: NSObject, NSApplicationDelegate {
       self.escape = nil
     }
     for o in overlays {
+      o.stopAnimation()
       o.window?.orderOut(nil)
       o.window?.close()
     }
@@ -142,6 +157,8 @@ final class Controller: NSObject, NSApplicationDelegate {
     menu()
     timer?.invalidate()
     for o in overlays {
+      o.edit = nil
+      o.stopAnimation()
       o.frozenHover = o.hover
       o.background = true
       o.active = false
@@ -249,7 +266,7 @@ final class Controller: NSObject, NSApplicationDelegate {
     return o
   }
   func follow() {
-    if background || overlays.contains(where: { $0.anchor != nil }) { return }
+    if background || overlays.contains(where: { $0.anchor != nil || $0.edit != nil }) { return }
     let p = NSEvent.mouseLocation
     guard let o = overlays.first(where: { $0.window?.frame.contains(p) == true }), let w = o.window
     else { return }
