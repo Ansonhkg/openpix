@@ -1,0 +1,71 @@
+<img src="Assets/OpenPix.png" width="96" alt="OpenPix icon">
+
+# OpenPix
+
+OpenPix is an open-source screen ruler for macOS. Use it to check the size of a button, compare gaps in a layout, or measure an object in a screenshot. It reads visible pixels, so it also works on a drawing canvas.
+
+1. Press **⌥⇧⌘F** to open the overlay.
+2. Move the pointer to see the width and height between visible edges.
+3. Click to keep that measurement on screen. Click elsewhere to keep more measurements.
+4. Press **⌥⇧⌘F** again to close the overlay and clear the session.
+
+![Two pinned measurements on a sample canvas](Assets/measurements.png)
+
+## Start
+
+Build from the project directory on macOS 14 or later with Swift 6.4 and the macOS SDK. The app uses AppKit and ScreenCaptureKit. It needs screen recording permission. It does not require Accessibility access.
+
+```sh
+./package.sh
+open .build/OpenPix.app
+```
+
+Select the ruler in the menu bar. Press **Option-Command-Shift-F** to measure. OpenPix leaves Command-Shift-F free for other apps. If the shortcut is unavailable, select **Measure** in the menu.
+
+The local package uses Apple Development signing. Set OPENPIX_IDENTITY to the same certificate name or fingerprint for subsequent builds. The script stops if the certificate is unavailable. OPENPIX_IDENTITY=- explicitly selects an ad hoc test build. Its signature can change on each rebuild.
+
+### Upgrade from 0.1.1
+
+Quit old copies of OpenPix. Open only the new signed app. Select Measure. ScreenCaptureKit requests access directly. OpenPix does not record audio. If macOS rejects the new signature while the old entry is enabled, quit OpenPix. In System Settings → Privacy & Security → Screen & System Audio Recording, remove only the old OpenPix entry. Add the exact new app and enable it. Reopen the same app. Keep its location and signing identity consistent.
+
+## Controls
+
+| Input | Result |
+| --- | --- |
+| Move the pointer | Measure to the nearest visible boundaries on both axes. |
+| Click | Pin the crosshairs and size label at the pointer. |
+| Drag | Snap to object edges and guides. |
+| Right-drag | Select without snapping. |
+| Command-drag | Keep the previous selection and add another. |
+| Hold Space during a drag | Move the selection. |
+| T | Cycle four contrast thresholds. The default returns on capture. |
+| Hold Shift | Show crosshairs. Drag to make a square. |
+| H or V | Keep a horizontal or vertical distance visible. |
+| Shift-H or Shift-V | Add a horizontal or vertical guide. Two parallel guides show their separation. |
+| Delete | Clear measurements on this display. |
+| Shift-Delete | Clear guides on this display. |
+| Return | Copy the selected size or pointer distances as `410, 32`. |
+| Command-S | Drag a crop or press Return for the display. Choose a PNG destination in the save dialog. |
+| Option-Command-Shift-F | Open the overlay or close it and clear all measurements. |
+| B | Keep annotations visible while you use the underlying app. Select **Resume measurement** from the menu to refresh the capture. |
+| Escape | Cancel screenshot mode or close the overlay. |
+
+The menu also controls line color and units. Measurements use points by default. Select **Show physical pixels** for capture pixels. PNG files use the display backing scale.
+
+## How measurement works
+
+Each activation captures one still image per display in memory. The pointer reads that image. To refresh changing content, enter background mode and resume. The app does not transmit captures. Only a user save writes a screen image to disk.
+
+OpenPix compares RGB channels along each axis with both the preceding pixel and the starting pixel. A drag samples rows and columns along each side. It favors aligned edges near the drag and searches up to 96 points inside it. A guide within eight points takes priority. Results can differ on shadows, rounded corners, text, gradients and dense layouts. A drag stays on one display.
+
+## Verification
+
+Run `swift test` for synthetic 1× and 2× images. For the optional reference test, set OPENPIX_REFERENCE to the original 3032 × 968 screenshot. It includes a red measurement line. The test measures the visible heading and panel edges on each side of that line.
+
+Run `./check.sh` from the project directory for the AppKit checks. Quit other OpenPix instances first. The checks briefly show a test window and send events to it. They use a private pasteboard and write synthetic previews under .build/verification. If screen recording is permitted, they also open and close the live overlay. Check the log for skipped steps.
+
+For an isolated check without live capture or shortcut registration, run `./check.sh --offline` from the project directory. The verification command writes synthetic PNG files to its working directory.
+
+## License
+
+[MIT](LICENSE). You can use, modify, and redistribute OpenPix. Include the copyright and license notice with copies or substantial portions of the software.

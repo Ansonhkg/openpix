@@ -1,0 +1,332 @@
+import AppKit
+import Carbon.HIToolbox
+
+final class Panel: NSPanel {
+  override var canBecomeKey: Bool { !ignoresMouseEvents }
+}
+
+final class Overlay: NSView {
+  override var isFlipped: Bool { true }
+  override var acceptsFirstResponder: Bool { true }
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+  let pixels: Pixels
+  let source: NSImage
+  weak var controller: Controller?
+  var cursor = CGPoint.zero
+  var xs = [CGFloat](), ys = [CGFloat]()
+  var held = [(CGPoint, CGPoint)](), boxes = [CGRect]()
+  struct Pin: Equatable {
+    let point: CGPoint
+    let bounds: CGRect
+  }
+  var pins = [Pin]()
+  private var pendingPin: Pin?
+  private var previousSelection: CGRect?
+  var anchor: CGPoint?, selection: CGRect?
+  var shift = false, free = false, background = false, shooting = false, moving = false
+  var active = false, exporting = false
+  var level = 1
+  var threshold: Int { [5, 12, 40, 80][level] }
+  var notice = ""
+  var noticeTimer: Timer?
+  var defaults: UserDefaults { .standard }
+  static let pink = NSColor(srgbRed: 1, green: 42 / 255, blue: 84 / 255, alpha: 1)
+  static let badge = NSColor(srgbRed: 60 / 255, green: 60 / 255, blue: 60 / 255, alpha: 1)
+  var ink: NSColor {
+    defaults.bool(forKey: "cyan")
+      ? .systemTeal : Self.pink
+  }
+  var factor: CGFloat { defaults.bool(forKey: "physical") ? pixels.sx : 1 }
+
+  init(pixels: Pixels, image: CGImage) {
+    self.pixels = pixels
+    source = NSImage(cgImage: image, size: pixels.size)
+    super.init(frame: CGRect(origin: .zero, size: pixels.size))
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  func message(_ s: String) {
+    notice = s
+    noticeTimer?.invalidate()
+    noticeTimer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: false) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.notice = ""
+        self?.needsDisplay = true
+      }
+    }
+    needsDisplay = true
+  }
+  func distances() -> CGRect {
+    let x = pixels.span(cursor, horizontal: true, threshold: threshold, guides: xs)
+    let y = pixels.span(cursor, horizontal: false, threshold: threshold, guides: ys)
+    return CGRect(
+      x: x.lowerBound, y: y.lowerBound, width: x.upperBound - x.lowerBound,
+      height: y.upperBound - y.lowerBound)
+  }
+  func sizeString(_ rect: CGRect, separator: String = " × ") -> String {
+    "\(Int((rect.width*factor).rounded()))\(separator)\(Int((rect.height*factor).rounded()))"
+  }
+  func line(_ a: CGPoint, _ b: CGPoint, caps: Bool = false) {
+    let path = NSBezierPath()
+    path.move(to: a)
+    path.line(to: b)
+    if caps {
+      let dx: CGFloat = a.x == b.x ? 4 : 0
+      let dy: CGFloat = dx == 0 ? 4 : 0
+      for p in [a, b] {
+        path.move(to: CGPoint(x: p.x - dx, y: p.y - dy))
+        path.line(to: CGPoint(x: p.x + dx, y: p.y + dy))
+      }
+    }
+    ink.setStroke()
+    path.lineWidth = 1
+    path.stroke()
+  }
+  func label(_ s: String, _ p: CGPoint) {
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    let attrs: [NSAttributedString.Key: Any] = [
+      .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold),
+      .foregroundColor: NSColor.white,
+    ]
+    let text = NSAttributedString(string: s, attributes: attrs)
+    let w = ceil(text.size().width) + 18
+    let x = max(2, min(bounds.width - w - 2, p.x + w + 12 > bounds.width ? p.x - w - 10 : p.x + 10))
+    let y = max(2, min(bounds.height - 26, p.y + 36 > bounds.height ? p.y - 34 : p.y + 10))
+    Self.badge.setFill()
+    NSBezierPath(roundedRect: CGRect(x: x, y: y, width: w, height: 24), xRadius: 12, yRadius: 12)
+      .fill()
+    text.draw(at: CGPoint(x: x + 9, y: y + 4))
+  }
+  func intervals(_ guides: [CGFloat]) -> [(CGFloat, CGFloat)] {
+    let sorted = guides.sorted()
+    return Array(zip(sorted, sorted.dropFirst()))
+  }
+  func drawPin(_ pin: Pin) {
+    let d = pin.bounds
+    let p = pin.point
+    line(CGPoint(x: d.minX, y: p.y), CGPoint(x: d.maxX, y: p.y), caps: true)
+    line(CGPoint(x: p.x, y: d.minY), CGPoint(x: p.x, y: d.maxY), caps: true)
+    label(sizeString(d), p)
+  }
+  override func draw(_ dirtyRect: NSRect) {
+    NSColor.clear.setFill()
+    dirtyRect.fill(using: .copy)
+    if !background { source.draw(in: bounds) }
+    for x in xs { line(CGPoint(x: x, y: 0), CGPoint(x: x, y: bounds.height)) }
+    for y in ys { line(CGPoint(x: 0, y: y), CGPoint(x: bounds.width, y: y)) }
+    for (a, b) in intervals(xs) {
+      label(String(Int(((b - a) * factor).rounded())), CGPoint(x: (a + b) / 2 - 30, y: 26))
+    }
+    for (a, b) in intervals(ys) {
+      label(String(Int(((b - a) * factor).rounded())), CGPoint(x: 0, y: (a + b) / 2 - 22))
+    }
+    for pin in pins { drawPin(pin) }
+    for (a, b) in held {
+      line(a, b, caps: true)
+      label(
+        String(Int((hypot(a.x - b.x, a.y - b.y) * factor).rounded())),
+        CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2))
+    }
+    for rect in boxes + [selection].compactMap({ $0 }) {
+      ink.setStroke()
+      NSBezierPath(rect: rect).stroke()
+      label(sizeString(rect), CGPoint(x: rect.midX - 45, y: rect.maxY))
+    }
+    guard active && !background && !exporting else { return }
+    if shift || shooting {
+      line(CGPoint(x: 0, y: cursor.y), CGPoint(x: bounds.width, y: cursor.y))
+      line(CGPoint(x: cursor.x, y: 0), CGPoint(x: cursor.x, y: bounds.height))
+    }
+    if (anchor == nil || pendingPin != nil) && !shooting && !(selection?.contains(cursor) ?? false)
+    {
+      let preview = pendingPin ?? Pin(point: cursor, bounds: distances())
+      if !pins.contains(preview) { drawPin(preview) }
+    }
+    if shooting, let anchor {
+      NSColor.white.setStroke()
+      NSBezierPath(rect: crop(anchor, cursor)).stroke()
+    }
+    let help =
+      shooting ? "Drag to save a PNG  •  Return for full display  •  Esc to cancel" : notice
+    if !help.isEmpty { label(help, CGPoint(x: 12, y: 30)) }
+  }
+  func crop(_ a: CGPoint, _ b: CGPoint) -> CGRect {
+    CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+      .integral.intersection(bounds)
+  }
+  func updateSelection() {
+    if let anchor, !shooting {
+      if pendingPin != nil {
+        if hypot(cursor.x - anchor.x, cursor.y - anchor.y) < 3 {
+          needsDisplay = true
+          return
+        }
+        pendingPin = nil
+        if let previousSelection { boxes.append(previousSelection) }
+      }
+      selection = pixels.selection(
+        anchor, cursor, threshold: threshold, xs: xs, ys: ys, square: shift, snap: !free)
+    }
+    needsDisplay = true
+  }
+  func point(_ event: NSEvent) {
+    let p = convert(event.locationInWindow, from: nil)
+    let next = CGPoint(x: max(0, min(bounds.width, p.x)), y: max(0, min(bounds.height, p.y)))
+    if moving, let start = anchor {
+      anchor = CGPoint(
+        x: max(0, min(bounds.width, start.x + next.x - cursor.x)),
+        y: max(0, min(bounds.height, start.y + next.y - cursor.y)))
+    }
+    cursor = next
+    shift = event.modifierFlags.contains(.shift)
+    updateSelection()
+  }
+  override func mouseMoved(with event: NSEvent) {
+    controller?.focus(self)
+    point(event)
+  }
+  override func mouseDown(with event: NSEvent) {
+    controller?.focus(self)
+    point(event)
+    free = event.type == .rightMouseDown
+    previousSelection = event.modifierFlags.contains(.command) ? selection : nil
+    pendingPin = nil
+    if !shooting {
+      if !free && !(selection?.contains(cursor) ?? false) {
+        pendingPin = Pin(point: cursor, bounds: distances())
+      } else {
+        if let previousSelection { boxes.append(previousSelection) }
+        selection = nil
+      }
+    }
+    anchor = cursor
+    needsDisplay = true
+  }
+  override func mouseDragged(with event: NSEvent) { point(event) }
+  override func mouseUp(with event: NSEvent) {
+    guard let start = anchor else { return }
+    point(event)
+    anchor = nil
+    moving = false
+    if shooting {
+      let area = crop(start, cursor)
+      if area.width >= 1 && area.height >= 1 { save(area) }
+    } else if let pin = pendingPin {
+      if let selection { boxes.append(selection) }
+      selection = nil
+      if !pins.contains(pin) { pins.append(pin) }
+    } else if start == cursor || selection?.isEmpty == true {
+      selection = nil
+    }
+    pendingPin = nil
+    previousSelection = nil
+    needsDisplay = true
+  }
+  override func rightMouseDown(with event: NSEvent) { mouseDown(with: event) }
+  override func rightMouseDragged(with event: NSEvent) { mouseDragged(with: event) }
+  override func rightMouseUp(with event: NSEvent) { mouseUp(with: event) }
+  override func flagsChanged(with event: NSEvent) {
+    shift = event.modifierFlags.contains(.shift)
+    updateSelection()
+  }
+  override func keyUp(with event: NSEvent) { if event.keyCode == kVK_Space { moving = false } }
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    if event.modifierFlags.contains(.command), event.keyCode == kVK_ANSI_S {
+      pendingPin = nil
+      shooting = true
+      anchor = nil
+      needsDisplay = true
+      return true
+    }
+    return super.performKeyEquivalent(with: event)
+  }
+  func guide(_ point: CGFloat, _ low: CGFloat, _ high: CGFloat, vertical: Bool) -> CGFloat {
+    var nearest = point - low < high - point ? low : high
+    for rect in boxes + [selection].compactMap({ $0 }) {
+      for edge in vertical ? [rect.minX, rect.maxX] : [rect.minY, rect.maxY] {
+        if abs(edge - point) < abs(nearest - point) { nearest = edge }
+      }
+    }
+    return abs(nearest - point) <= 4 ? nearest : point
+  }
+  override func keyDown(with event: NSEvent) {
+    guard !event.isARepeat else { return }
+    let modified = event.modifierFlags.contains(.shift)
+    defer { needsDisplay = true }
+    if event.keyCode == kVK_Escape {
+      if shooting {
+        shooting = false
+        anchor = nil
+      } else {
+        controller?.close()
+      }
+      return
+    }
+    if shooting {
+      if event.keyCode == kVK_Return { save(bounds) }
+      return
+    }
+    switch Int(event.keyCode) {
+    case kVK_ANSI_B: if anchor == nil { controller?.suspend() }
+    case kVK_Space: moving = anchor != nil
+    case kVK_ANSI_T:
+      level = (level + 1) % 4
+      updateSelection()
+      message("Tolerance \(level+1) of 4")
+    case kVK_ANSI_H:
+      if modified {
+        let d = distances()
+        let y = guide(cursor.y, d.minY, d.maxY, vertical: false)
+        if !ys.contains(y) { ys.append(y) }
+      } else {
+        let d = distances()
+        held.append((CGPoint(x: d.minX, y: cursor.y), CGPoint(x: d.maxX, y: cursor.y)))
+      }
+    case kVK_ANSI_V:
+      if modified {
+        let d = distances()
+        let x = guide(cursor.x, d.minX, d.maxX, vertical: true)
+        if !xs.contains(x) { xs.append(x) }
+      } else {
+        let d = distances()
+        held.append((CGPoint(x: cursor.x, y: d.minY), CGPoint(x: cursor.x, y: d.maxY)))
+      }
+    case kVK_Delete, kVK_ForwardDelete:
+      if modified {
+        xs.removeAll()
+        ys.removeAll()
+      } else {
+        pendingPin = nil
+        pins.removeAll()
+        held.removeAll()
+        boxes.removeAll()
+        selection = nil
+        anchor = nil
+      }
+    case kVK_Return, kVK_ANSI_KeypadEnter:
+      let value = sizeString(selection ?? distances(), separator: ", ")
+      let board = controller?.board ?? NSPasteboard.general
+      board.clearContents()
+      if board.setString(value, forType: .string) { message("Copied \(value)") }
+    default: break
+    }
+  }
+  func png(_ rect: CGRect) -> Data? {
+    exporting = true
+    defer {
+      exporting = false
+      needsDisplay = true
+    }
+    guard let rep = bitmapImageRepForCachingDisplay(in: rect) else { return nil }
+    cacheDisplay(in: rect, to: rep)
+    return rep.representation(using: .png, properties: [:])
+  }
+  func save(_ rect: CGRect) {
+    shooting = false
+    guard let data = png(rect) else {
+      message("Capture failed")
+      return
+    }
+    controller?.save(data)
+  }
+}
