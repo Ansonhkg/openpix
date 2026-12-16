@@ -19,7 +19,7 @@ final class Controller: NSObject, NSApplicationDelegate {
   var shortcut: EventHotKeyRef?, escape: EventHotKeyRef?
   var overlays = [Overlay]()
   var captureTask: Task<Void, Never>?
-  static let measureModifiers = UInt32(optionKey | cmdKey | shiftKey)
+  static let measureModifiers = UInt32(cmdKey | shiftKey)
   var background = false
   #if DEBUG
     let smoke = CommandLine.arguments.contains("--verify-openpix")
@@ -76,7 +76,7 @@ final class Controller: NSObject, NSApplicationDelegate {
       entry.target = self
       entry.state = checked ? .on : .off
     }
-    let hint = shortcut == nil ? "⌥⇧⌘F unavailable • click to measure" : "⌥⇧⌘F"
+    let hint = shortcut == nil ? "⇧⌘F unavailable • click to measure" : "⇧⌘F"
     if background {
       add("Resume measurement", #selector(resume))
     } else {
@@ -95,7 +95,7 @@ final class Controller: NSObject, NSApplicationDelegate {
   }
   @objc func help() {
     alert(
-      "Option-Command-Shift-F opens or closes the overlay. Click to pin a measurement. Drag to snap. Right-drag for free selection. Shift constrains a square. Command-drag adds a selection.\n\nT changes tolerance. H and V hold distances. Shift-H and Shift-V add guides. Delete clears measurements. Shift-Delete clears guides.\n\nReturn copies dimensions. Command-S saves a screenshot. B keeps the marks visible while you work. Resume from the menu. Esc closes."
+      "Command-Shift-F opens or closes the overlay. Click to pin a measurement. Drag to snap. Right-drag for free selection. Shift constrains a square. Command-drag adds a selection.\n\nT changes tolerance. H and V hold distances. Shift-H and Shift-V add guides. Delete clears measurements. Shift-Delete clears guides.\n\nReturn copies dimensions. Command-S saves a screenshot. B keeps the marks visible while you work. Resume from the menu. Esc closes."
     )
   }
   @objc func quit() { NSApp.terminate(nil) }
@@ -225,6 +225,7 @@ final class Controller: NSObject, NSApplicationDelegate {
     let panel = Panel(
       contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
       defer: false)
+    panel.animationBehavior = .none
     panel.isReleasedWhenClosed = false
     panel.hidesOnDeactivate = false
     panel.level = .screenSaver

@@ -111,7 +111,14 @@ final class Overlay: NSView {
   override func draw(_ dirtyRect: NSRect) {
     NSColor.clear.setFill()
     dirtyRect.fill(using: .copy)
-    if !background { source.draw(in: bounds) }
+    // A fully transparent pixel passes clicks through to the app below.
+    // Keep one alpha step for mouse input. Never replace the visible desktop.
+    if exporting {
+      source.draw(in: bounds)
+    } else if !background {
+      NSColor(white: 0.5, alpha: 1.0 / 255).setFill()
+      dirtyRect.fill(using: .copy)
+    }
     for x in xs { line(CGPoint(x: x, y: 0), CGPoint(x: x, y: bounds.height)) }
     for y in ys { line(CGPoint(x: 0, y: y), CGPoint(x: bounds.width, y: y)) }
     for (a, b) in intervals(xs) {

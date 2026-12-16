@@ -4,10 +4,10 @@
 
 OpenPix is an open-source screen ruler for macOS. Use it to check the size of a button, compare gaps in a layout, or measure an object in a screenshot. It reads visible pixels, so it also works on a drawing canvas.
 
-1. Press **⌥⇧⌘F** to open the overlay.
+1. Press **⇧⌘F** to open the overlay.
 2. Move the pointer to see the width and height between visible edges.
 3. Click to keep that measurement on screen. Click elsewhere to keep more measurements.
-4. Press **⌥⇧⌘F** again to close the overlay and clear the session.
+4. Press **⇧⌘F** again to close the overlay and clear the session.
 
 ![Two pinned measurements on a sample canvas](Assets/measurements.png)
 
@@ -20,7 +20,7 @@ Build from the project directory on macOS 14 or later with Swift 6.4 and the mac
 open .build/OpenPix.app
 ```
 
-Select the ruler in the menu bar. Press **Option-Command-Shift-F** to measure. OpenPix leaves Command-Shift-F free for other apps. If the shortcut is unavailable, select **Measure** in the menu.
+Select the ruler in the menu bar. Press **Command-Shift-F** to measure. If another app also uses this shortcut, it may conflict. If the shortcut is unavailable, select **Measure** in the menu.
 
 The local package uses Apple Development signing. Set OPENPIX_IDENTITY to the same certificate name or fingerprint for subsequent builds. The script stops if the certificate is unavailable. OPENPIX_IDENTITY=- explicitly selects an ad hoc test build. Its signature can change on each rebuild.
 
@@ -46,7 +46,7 @@ Quit old copies of OpenPix. Open only the new signed app. Select Measure. Screen
 | Shift-Delete | Clear guides on this display. |
 | Return | Copy the selected size or pointer distances as `410, 32`. |
 | Command-S | Drag a crop or press Return for the display. Choose a PNG destination in the save dialog. |
-| Option-Command-Shift-F | Open the overlay or close it and clear all measurements. |
+| Command-Shift-F | Open the overlay or close it and clear all measurements. |
 | B | Keep annotations visible while you use the underlying app. Select **Resume measurement** from the menu to refresh the capture. |
 | Escape | Cancel screenshot mode or close the overlay. |
 
@@ -54,7 +54,7 @@ The menu also controls line color and units. Measurements use points by default.
 
 ## How measurement works
 
-Each activation captures one still image per display in memory. The pointer reads that image. To refresh changing content, enter background mode and resume. The app does not transmit captures. Only a user save writes a screen image to disk.
+Each activation captures one still image per display in memory. The desktop remains visible under the measurement lines. Detection and PNG export use the still image from activation. To refresh changing content, enter background mode and resume. The app does not transmit captures. Only a user save writes a screen image to disk.
 
 OpenPix compares RGB channels along each axis with both the preceding pixel and the starting pixel. A drag samples rows and columns along each side. It favors aligned edges near the drag and searches up to 96 points inside it. A guide within eight points takes priority. Results can differ on shadows, rounded corners, text, gradients and dense layouts. A drag stays on one display.
 

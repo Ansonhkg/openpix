@@ -11,22 +11,37 @@
       }
       if !offline {
         check(
-          shortcut != nil && Self.measureModifiers == UInt32(optionKey | cmdKey | shiftKey),
-          "Option-Command-Shift-F registered")
+          shortcut != nil && Self.measureModifiers == UInt32(cmdKey | shiftKey),
+          "Command-Shift-F registered")
       }
       if CommandLine.arguments.contains("--test-hotkey"), shortcut != nil {
         if CGPreflightPostEventAccess() && CGPreflightScreenCaptureAccess() {
-          for down in [true, false] {
-            let event = CGEvent(
-              keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_F), keyDown: down)
-            event?.flags = [.maskAlternate, .maskCommand, .maskShift]
-            event?.post(tap: .cghidEventTap)
+          func pressShortcut() {
+            for down in [true, false] {
+              let event = CGEvent(
+                keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_F), keyDown: down)
+              event?.flags = [.maskCommand, .maskShift]
+              event?.post(tap: .cghidEventTap)
+            }
           }
+          pressShortcut()
           for _ in 0..<60 {
             if !overlays.isEmpty { break }
             try? await Task.sleep(for: .milliseconds(50))
           }
           check(!overlays.isEmpty && !background, "System hotkey opens overlay")
+          if !overlays.isEmpty {
+            try? await Task.sleep(for: .milliseconds(120))
+            check(
+              panels.allSatisfy { $0.frame == $0.screen?.frame && $0.animationBehavior == .none },
+              "Exact display frames without animation")
+            pressShortcut()
+            for _ in 0..<60 {
+              if overlays.isEmpty { break }
+              try? await Task.sleep(for: .milliseconds(50))
+            }
+            check(overlays.isEmpty && panels.isEmpty, "System shortcut deactivates")
+          }
           close()
         } else {
           print("SKIP system hotkey delivery: existing permissions insufficient")
@@ -61,12 +76,35 @@
           charactersIgnoringModifiers: chars, isARepeat: false, keyCode: UInt16(code))!
         if !w.performKeyEquivalent(with: e) { w.sendEvent(e) }
       }
+      // Composite synthetic previews off-screen, as the real desktop would.
+      func preview(_ overlay: Overlay) -> NSBitmapImageRep? {
+        guard let layer = overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds),
+          let result = overlay.bitmapImageRepForCachingDisplay(in: overlay.bounds),
+          let graphics = NSGraphicsContext(bitmapImageRep: result)
+        else { return nil }
+        overlay.cacheDisplay(in: overlay.bounds, to: layer)
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = graphics
+        overlay.source.draw(in: overlay.bounds)
+        layer.draw(
+          in: overlay.bounds, from: .zero, operation: .sourceOver, fraction: 1,
+          respectFlipped: false, hints: nil)
+        return result
+      }
+      if let layer = o.bitmapImageRepForCachingDisplay(in: o.bounds) {
+        o.cacheDisplay(in: o.bounds, to: layer)
+        let alpha =
+          layer.colorAt(x: layer.pixelsWide / 2, y: layer.pixelsHigh / 2)?.alphaComponent ?? 1
+        check(alpha > 0 && alpha < 0.01, "Desktop visible through overlay with mouse input")
+      } else {
+        check(false, "Overlay bitmap")
+      }
       func render(_ name: String) {
-        guard let rep = o.bitmapImageRepForCachingDisplay(in: o.bounds) else {
+        guard let rep = preview(o) else {
           failed = true
           return
         }
-        o.cacheDisplay(in: o.bounds, to: rep)
         do {
           try rep.representation(using: .png, properties: [:])!.write(
             to: URL(fileURLWithPath: name + ".png"))
@@ -213,8 +251,7 @@
       view.cursor = CGPoint(x: 330, y: 180)
       view.held = [(CGPoint(x: 35, y: 58), CGPoint(x: 160, y: 58))]
       check(view.sizeString(view.distances()) == "202 × 168", "Blue rectangle hover")
-      if let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-        view.cacheDisplay(in: view.bounds, to: rep)
+      if let rep = preview(view) {
         let scale = CGFloat(rep.pixelsWide) / frame.width
         func matches(_ x: Int, _ y: Int, _ expected: [Int]) -> Bool {
           // Preserve the display profile when sampling the rendered bitmap.
