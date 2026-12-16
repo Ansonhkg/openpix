@@ -2,81 +2,174 @@
 
 # OpenPix
 
-OpenPix is an open-source screen ruler for macOS. Use it to check the size of a button, compare gaps in a layout, or measure an object in a screenshot. It reads visible pixels, so it also works on a drawing canvas.
+OpenPix is an MIT-licensed screen ruler for macOS. Measure objects and gaps in any app, including a drawing canvas, a screenshot, or a web page. OpenPix detects changes in the color of visible pixels. It does not need access to the app's UI element tree.
 
-1. Press **⇧⌘F** to open the overlay.
-2. Move the pointer to see the width and height between visible edges.
-3. Click to keep that measurement on screen. Click elsewhere to keep more measurements.
-4. Press **⇧⌘F** again to leave the measurements visible at 50% opacity. Take a screen or region screenshot, or continue working in the app below.
-5. Press **⇧⌘F** to resume measuring. Press **Escape** to clear the overlay.
+**Press ⌘⇧F to measure. Press it again to fade the marks. Press it once more to resume. Escape closes the overlay.**
 
 ![Two pinned measurements on a sample canvas](Assets/measurements.png)
 
-## Start
+[Agent quick start](#agent-quick-start) · [Keyboard shortcuts](#keyboard-shortcuts) · [Mouse controls](#mouse-controls) · [Examples](#examples) · [Build](#build) · [Tests](#tests)
 
-Build from the project directory on macOS 14 or later with Swift 6.4 and the macOS SDK. The app uses AppKit and ScreenCaptureKit. It needs screen recording permission. It does not require Accessibility access.
+## Agent quick start
+
+1. Start OpenPix once. Look for the ruler in the macOS menu bar. [Build the app](#build) if necessary.
+2. Bring the target app to the front. Put the pointer on the correct display. Wait for scrolling and animations to stop.
+3. Check the ruler menu for the current state. Use the table below. If the shortcut is unavailable, use the menu command.
+4. Check **Show physical pixels**, **Blue guides**, and **Stop at drawn lines**. These settings affect the result. For a normal object measurement, turn **Blue guides** off.
+5. Hover inside a uniform area to measure the gap between edges. To measure an entire object, drag around it with a small margin. Release the mouse button and wait for the outline to settle.
+6. Read the width and height from the label. Report the units. If you need clipboard text, press **Return** immediately after the drag. This replaces the clipboard contents.
+7. Leave the overlay faded if the user needs the marks. Close it only when the user is finished with all measurements.
+
+| Ruler menu command | Current state | What to do |
+| --- | --- | --- |
+| **Measure** | Closed | Press **⌘⇧F** or select **Measure** to take a new capture. |
+| **Fade measurements** | Active | Measure or edit. Press **⌘⇧F** or **B** to work in the app below. |
+| **Resume measurement** | Faded | Marks stay visible at 50% opacity. Clicks go to the app below. Press **⌘⇧F** to capture the display again and restore the marks. |
+
+**The desktop stays live, but detection uses a still image.** If the page scrolls or the target moves, fade and resume before measuring again. Existing marks keep their screen coordinates. They do not follow objects.
+
+Use the mouse and keyboard to operate OpenPix. The commands in [Tests](#tests) run verification windows. They do not measure the user's current target.
+
+## Keyboard shortcuts
+
+⌘ means Command, ⇧ means Shift, and ⌥ means Option. Send letter keys individually and release each key before the next press. Use the global shortcut from any app. Use the other controls while the measurement overlay is active, unless the table specifies another state.
+
+### Session and output
+
+| Keys | Action |
+| --- | --- |
+| **⌘⇧F** | Open → fade → resume. Wait for each capture to finish before pressing again. |
+| **B** | Fade the active overlay. Resume with **⌘⇧F** or the ruler menu. |
+| **Escape** | Close the active or faded overlay and clear the session on all displays. In screenshot mode, the first press cancels that mode only. |
+| **Return** or **keypad Enter** | Copy the current selection as `width, height`, for example `410, 32`. Without a current selection, copy the pointer distances. |
+| **⌘S** | Enter screenshot mode. Drag a crop or press **Return** for the whole current display. Choose a PNG destination in the save dialog. |
+| **Delete** or **Forward Delete** | Clear all rectangles, pinned crosshairs, and held distances on this display. Keep the guides. |
+| **Shift + Delete** or **Shift + Forward Delete** | Clear the blue guides on this display. Keep the measurements. |
+
+When you need an earlier measurement, read its label directly. Hovering changes the target for **T**. It does not select that rectangle for **Return**. In blue mode, pointer distances cover the entire display if there is no current selection.
+
+### Measurements and guides
+
+| Keys | Normal mode | Blue guide mode |
+| --- | --- | --- |
+| **G** | Switch to full-display blue crosshairs. | Return to normal measurement. Placed guides remain. |
+| **H** | Hold the horizontal distance at the pointer. | Place a full-width horizontal guide. |
+| **V** | Hold the vertical distance at the pointer. | Place a full-height vertical guide. |
+| **Shift + H** | Place a horizontal guide. It can snap to a nearby edge. | Place a horizontal guide at the pointer. |
+| **Shift + V** | Place a vertical guide. It can snap to a nearby edge. | Place a vertical guide at the pointer. |
+| **L** | Toggle **Stop at drawn lines** for distance measurements. | Blue lines always cross the display. The setting applies when you return to normal mode. |
+| **T** | Cycle the tolerance for the snapped rectangle under the pointer. | The same rectangle control applies. Blue guides ignore contrast. |
+| **Hold Shift** | Show full-display crosshairs. Hold through a drag to make a square. | Constrain a rectangle drag to a square. |
+| Hold **Space** during a drag | Move the rectangle as you draw it. Release Space to continue sizing. | Same action. |
+
+### Tolerance
+
+- Hover inside a snapped rectangle or over its edge. Press **T** to recalculate that rectangle alone. You can also press **T** immediately after release at the original drag endpoint.
+- The four levels cycle from 1 to 4 and back to 1. Level 1 detects faint edges. Higher levels ignore more subtle changes. A new capture starts at level 2 for new measurements.
+- Each snapped rectangle keeps its own level and drag bounds. On empty space away from the last release point, **T** changes the default for the current display. Free selections stay fixed.
+- Read the tolerance message and the updated size. If the edge moves away from the pointer, hover over the rectangle again before the next press.
+
+## Mouse controls
+
+| Input | Result |
+| --- | --- |
+| Move the pointer | See the distances to the nearest boundaries on both axes. A white handle appears over an existing line. |
+| Click in open space | Pin both distances and their label. Click elsewhere to add more. In blue mode, place both guides. |
+| Left-drag around an object | Draw a rectangle. It follows the pointer and snaps only on release. Earlier rectangles remain visible. |
+| Right-drag | Draw a free rectangle without snapping. |
+| Command-drag | Start a new rectangle on top of an existing line or edge. |
+| Shift-drag | Constrain the rectangle to a square. |
+| Hover over any rectangle | Show four white handles. Drag one side to resize it. The opposite side stays fixed. |
+| Option-drag a rectangle edge | Move the whole rectangle without changing its size. |
+| Drag a line or guide | Move it using its white handle. Moving one arm of a pinned crosshair separates it from the other arm. |
+| Right-click a line, guide, or rectangle | Choose **Delete** to remove only that item. On a crosshair, only the targeted arm is removed. Dismiss the menu to keep the item. |
+| Right-click a held distance or crosshair arm | Choose **Extend to Blue Guide** to replace that line with a guide across the display. |
+
+## Examples
+
+### Measure the gap between two lines
+
+1. In normal mode, put the pointer at the left boundary and press **Shift + V**. Repeat at the right boundary.
+2. Check that **Stop at drawn lines** is on. Move the pointer between the guides and press **H**.
+3. Read the horizontal distance. A nearer visible pixel edge can shorten the measurement. For the full separation, read the spacing label between adjacent parallel guides.
+
+For a vertical gap, use **Shift + H** twice and then **V**. Only drawn segments that cross the measurement path can stop it. With **Stop at drawn lines** off, only pixel edges stop a distance measurement. Rectangle snapping to guides remains available.
+
+### Compare two objects
+
+1. Drag around the first object. Copy its dimensions with **Return** if needed.
+2. Drag around the second object. Both rectangles stay visible.
+3. Hover over either rectangle and press **T** to include or exclude a shadow. Check that the other label stays unchanged.
+4. To correct a side manually, drag that side's handle. Use **Option-drag** on an edge to move the entire rectangle.
+
+### Save an annotated screenshot
+
+1. Pin or hold the measurements you want to include. The temporary pointer preview, handles, and status messages are excluded from the PNG.
+2. Press **⌘S**. Drag a region or press **Return** for the display. Press **Escape** before choosing a region to return to measurement mode.
+3. Save the PNG. OpenPix closes the overlay **before** the save dialog opens. Canceling that dialog does not restore the session.
+
+OpenPix uses the image captured when you opened or resumed the overlay. To capture the current live desktop with faded marks, press **B** and use a macOS screen or region screenshot instead.
+
+## Menu settings
+
+Select the ruler icon in the menu bar.
+
+| Setting or command | Effect |
+| --- | --- |
+| **Show physical pixels** | Switch from macOS points to capture pixels. On a 2× display, 100 points correspond to 200 capture pixels. PNG export uses the display backing scale in either mode. |
+| **Blue guides** | Toggle **G**. Guides span the current display and ignore barriers. Check this setting before a new task. |
+| **Stop at drawn lines** | Toggle **L**. Enabled by default. Applies to guides, held distances, pinned crosshairs, and rectangle edges. |
+| **Use teal lines** | Change the normal pink measurement color to teal. Guides stay blue. |
+| **Close overlay** | Clear the session and keep OpenPix running. |
+| **Keyboard controls** | Open the built-in shortcut summary. |
+| **Quit OpenPix** | Close the overlay and exit the menu bar app. |
+
+OpenPix saves the unit, color, and drawn-line settings between launches. Blue guide mode lasts until you toggle it off or quit the app.
+
+## Capture and detection
+
+- OpenPix uses AppKit and ScreenCaptureKit. It captures each display separately in memory. Keep a drag on one display. A display configuration change closes the overlay.
+- The detector compares RGB values along each axis. For content on a uniform background, it trims empty margins to include short letter strokes. On complex backgrounds, it samples edges along each side. A guide within eight points takes priority for rectangle snapping.
+- A snap takes about 160 milliseconds. OpenPix skips the transition when macOS Reduce Motion is on. Shadows, rounded corners, gradients, and dense text can change the detected bounds. Use **T**, manual resizing, or a right-drag if necessary.
+- The app does not transmit captures or record audio. It writes a screen image to disk when you save a PNG. **Return** writes the measured dimensions to the system clipboard.
+
+## Build
+
+Use macOS 14 or later, Swift 6.4, and the macOS SDK. Run these commands from the repository root.
 
 ```sh
 ./package.sh
 open .build/OpenPix.app
 ```
 
-Select the ruler in the menu bar. Press **Command-Shift-F** to measure. If another app also uses this shortcut, it may conflict. If the shortcut is unavailable, select **Measure** in the menu.
+The package script uses Apple Development signing. Set `OPENPIX_IDENTITY` to a certificate name or fingerprint to select another identity. Keep the same signing identity across builds. The script stops if the selected certificate is unavailable.
 
-The local package uses Apple Development signing. Set OPENPIX_IDENTITY to the same certificate name or fingerprint for subsequent builds. The script stops if the certificate is unavailable. OPENPIX_IDENTITY=- explicitly selects an ad hoc test build. Its signature can change on each rebuild.
+For a temporary build without a development certificate, run `OPENPIX_IDENTITY=- ./package.sh`. An ad hoc build can lose screen capture access after a rebuild.
 
-### Upgrade from 0.1.1
+### Troubleshooting
 
-Quit old copies of OpenPix. Open only the new signed app. Select Measure. ScreenCaptureKit requests access directly. OpenPix does not record audio. If macOS rejects the new signature while the old entry is enabled, quit OpenPix. In System Settings → Privacy & Security → Screen & System Audio Recording, remove only the old OpenPix entry. Add the exact new app and enable it. Reopen the same app. Keep its location and signing identity consistent.
-
-## Controls
-
-| Input | Result |
+| Symptom | Action |
 | --- | --- |
-| Move the pointer | Measure to the nearest visible boundaries on both axes. |
-| Hover over a line | Drag its white handle to move the line. |
-| Hover over a rectangle | Drag one of the four white handles to resize that side. |
-| Option-drag an edge | Move the entire rectangle. |
-| Right-click a line or rectangle | Select **Delete** to remove only that item. Dismiss the menu to keep it. |
-| L | Toggle **Stop at drawn lines**. The menu saves this setting. |
-| Click | Pin the crosshairs and size label at the pointer. |
-| Drag | Add a rectangle and keep previous measurements. Snap on release. |
-| Right-drag | Select without snapping. |
-| Command-drag | Start a new rectangle even if the pointer is on an existing line. |
-| Hold Space during a drag | Move the selection. |
-| T | Hover over a snapped rectangle or its edge and cycle its four tolerance levels. Each rectangle keeps its own setting. On empty space, change the default for new measurements. Right-drag selections stay fixed. |
-| Hold Shift | Show crosshairs. Drag to make a square. |
-| G | Toggle blue guides. They cross the entire display and ignore visible objects and drawn lines. Click to place both guides. |
-| H or V | Keep one horizontal or vertical distance. In blue mode place a full-width or full-height guide. |
-| Right-click a measurement line | Select **Extend to Blue Guide** to replace it with a full guide. |
-| Shift-H or Shift-V | Add a full-width or full-height blue guide. Two parallel guides show their separation. |
-| Delete | Clear measurements on this display. |
-| Shift-Delete | Clear guides on this display. |
-| Return | Copy the selected size or pointer distances as `410, 32`. |
-| Command-S | Drag a crop or press Return for the display. Choose a PNG destination in the save dialog. |
-| Command-Shift-F | Open, fade, or resume the overlay. |
-| B | Fade the overlay and pass clicks through to the underlying app. Select **Resume measurement** from the menu to refresh the capture. |
-| Escape | Cancel screenshot mode or close the overlay. |
+| The shortcut opens another app or does nothing | Use **Measure** in the ruler menu. Check for another OpenPix instance or another app using **⌘⇧F**. |
+| macOS denies capture | Check the app path and error code in the alert. OpenPix needs screen recording access. Basic measurement does not require Accessibility access. |
+| The permission is on, but capture still fails after an upgrade | Verify the running path and signing identity. An older ad hoc signature can cause a mismatch. The Mac owner can remove the stale OpenPix entry in **Privacy & Security → Screen & System Audio Recording**, add the exact signed app, and reopen it. |
+| The measurement no longer matches the page | Fade and resume to capture the new content. Check units, guide mode, and drawn-line limits. |
+| Clicks go to the underlying app | Resume measurement. Check for full-opacity marks before editing. |
 
-To measure between two vertical lines, move the pointer between them and press **H**. With **Stop at drawn lines** on, the measurement stops at the nearest crossing lines or visible pixel edges. Press **V** for the other axis. Only segments that cross the measurement path count. Turn the setting off to measure pixel edges alone. Rectangle snapping to guides stays available in either mode.
+## Tests
 
-OpenPix animates the outline for 160 milliseconds after a snap. It respects the macOS Reduce Motion setting.
+Run these commands from the repository root. Use a graphical macOS session for the AppKit checks.
 
-The menu also controls line color and units. Measurements use points by default. Select **Show physical pixels** for capture pixels. PNG files use the display backing scale.
+| Command | Coverage |
+| --- | --- |
+| `swift test` | Synthetic 1× and 2× images, snapping, text bounds, and capture error handling. |
+| `./check.sh --offline` | Unit tests and an isolated AppKit test window. Skips live capture and registration of the measurement shortcut. |
+| `./check.sh` | Adds shortcut registration and live capture checks when access is available. Quit other OpenPix instances first. |
+| `./check.sh --test-hotkey` | Also sends synthetic **⌘⇧F** events if the process has screen capture and event posting access. |
 
-## How measurement works
+The AppKit checks use a private pasteboard. They write synthetic PNG previews to `.build/verification/`. Check the log for skipped steps. An offline pass does not verify live desktop interaction.
 
-Each activation captures one still image per display in memory. The desktop remains visible under the measurement lines. Detection and PNG export use the still image from activation. To refresh changing content, enter background mode and resume. The app does not transmit captures. Only a user save writes a screen image to disk.
-
-OpenPix compares RGB channels along each axis with both the preceding pixel and the starting pixel. If the drag encloses content on a uniform background, OpenPix trims the empty margins around the visible pixels. This includes short letter strokes. For clipped objects and complex backgrounds, it samples rows and columns along each side. It favors aligned edges near the drag and searches up to 96 points inside it. A guide within eight points takes priority. Results can differ on shadows, rounded corners, text, gradients and dense layouts. A drag stays on one display.
-
-## Verification
-
-Run `swift test` for synthetic 1× and 2× images. For the optional reference test, set OPENPIX_REFERENCE to the original 3032 × 968 screenshot. It includes a red measurement line. The test measures the visible heading and panel edges on each side of that line.
-
-Run `./check.sh` from the project directory for the AppKit checks. Quit other OpenPix instances first. The checks briefly show a test window and send events to it. They use a private pasteboard and write synthetic previews under .build/verification. If screen recording is permitted, they also open and close the live overlay. Check the log for skipped steps.
-
-For an isolated check without live capture or shortcut registration, run `./check.sh --offline` from the project directory. The verification command writes synthetic PNG files to its working directory.
+Two optional image tests require local reference files. Set `OPENPIX_REFERENCE` to the original 3032 × 968 screenshot and `OPENPIX_TEXT_REFERENCE` to the 580 × 124 text sample. The repository does not include these files.
 
 ## License
 

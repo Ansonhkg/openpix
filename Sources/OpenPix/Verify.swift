@@ -384,12 +384,15 @@
         o.selection == CGRect(x: 132, y: 161, width: 416, height: 38),
         "T expands released snap to shadow after pointer moves")
       try? await Task.sleep(for: .milliseconds(200))
+      // AppKit can deliver a physical mouse move during the animation wait.
+      mouse(.mouseMoved, 300, 180)
       render("tolerance-low")
       key(kVK_ANSI_T, "t")
       check(
         o.selection == CGRect(x: 135, y: 164, width: 410, height: 32),
         "T drops shadow using original drag")
       try? await Task.sleep(for: .milliseconds(200))
+      mouse(.mouseMoved, 300, 180)
       render("tolerance-normal")
       key(kVK_ANSI_T, "t")
       check(
