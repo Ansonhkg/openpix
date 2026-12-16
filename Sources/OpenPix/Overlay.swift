@@ -22,6 +22,16 @@ final class Overlay: NSView {
   var pins = [Pin]()
   private var pendingPin: Pin?
   private var previousSelection: CGRect?
+  // Freeze the visible reading without turning it into a permanent click pin.
+  var frozenHover: Pin?
+  var hover: Pin? {
+    guard active, !background, !shooting, !exporting,
+      anchor == nil || pendingPin != nil,
+      !(selection?.contains(cursor) ?? false)
+    else { return nil }
+    let pin = pendingPin ?? Pin(point: cursor, bounds: distances())
+    return pins.contains(pin) ? nil : pin
+  }
   var anchor: CGPoint?, selection: CGRect?
   var shift = false, free = false, background = false, shooting = false, moving = false
   var active = false, exporting = false
@@ -139,16 +149,13 @@ final class Overlay: NSView {
       NSBezierPath(rect: rect).stroke()
       label(sizeString(rect), CGPoint(x: rect.midX - 45, y: rect.maxY))
     }
+    if background, let frozenHover { drawPin(frozenHover) }
     guard active && !background && !exporting else { return }
     if shift || shooting {
       line(CGPoint(x: 0, y: cursor.y), CGPoint(x: bounds.width, y: cursor.y))
       line(CGPoint(x: cursor.x, y: 0), CGPoint(x: cursor.x, y: bounds.height))
     }
-    if (anchor == nil || pendingPin != nil) && !shooting && !(selection?.contains(cursor) ?? false)
-    {
-      let preview = pendingPin ?? Pin(point: cursor, bounds: distances())
-      if !pins.contains(preview) { drawPin(preview) }
-    }
+    if let hover { drawPin(hover) }
     if shooting, let anchor {
       NSColor.white.setStroke()
       NSBezierPath(rect: crop(anchor, cursor)).stroke()
@@ -161,7 +168,7 @@ final class Overlay: NSView {
     CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
       .integral.intersection(bounds)
   }
-  func updateSelection() {
+  func updateSelection(released: Bool = false) {
     if let anchor, !shooting {
       if pendingPin != nil {
         if hypot(cursor.x - anchor.x, cursor.y - anchor.y) < 3 {
@@ -172,7 +179,8 @@ final class Overlay: NSView {
         if let previousSelection { boxes.append(previousSelection) }
       }
       selection = pixels.selection(
-        anchor, cursor, threshold: threshold, xs: xs, ys: ys, square: shift, snap: !free)
+        anchor, cursor, threshold: threshold, xs: xs, ys: ys, square: shift, snap: released && !free
+      )
     }
     needsDisplay = true
   }
@@ -186,7 +194,7 @@ final class Overlay: NSView {
     }
     cursor = next
     shift = event.modifierFlags.contains(.shift)
-    updateSelection()
+    updateSelection(released: event.type == .leftMouseUp)
   }
   override func mouseMoved(with event: NSEvent) {
     controller?.focus(self)

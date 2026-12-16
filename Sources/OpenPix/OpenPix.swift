@@ -80,7 +80,8 @@ final class Controller: NSObject, NSApplicationDelegate {
     if background {
       add("Resume measurement", #selector(resume))
     } else {
-      add(overlays.isEmpty ? "Measure    " + hint : "Deactivate    " + hint, #selector(toggle))
+      add(
+        overlays.isEmpty ? "Measure    " + hint : "Fade measurements    " + hint, #selector(toggle))
     }
     add("Close overlay", #selector(close))
     menu.addItem(.separator())
@@ -95,7 +96,7 @@ final class Controller: NSObject, NSApplicationDelegate {
   }
   @objc func help() {
     alert(
-      "Command-Shift-F opens or closes the overlay. Click to pin a measurement. Drag to snap. Right-drag for free selection. Shift constrains a square. Command-drag adds a selection.\n\nT changes tolerance. H and V hold distances. Shift-H and Shift-V add guides. Delete clears measurements. Shift-Delete clears guides.\n\nReturn copies dimensions. Command-S saves a screenshot. B keeps the marks visible while you work. Resume from the menu. Esc closes."
+      "Command-Shift-F opens the overlay. Press again to fade measurements and work in other apps. Press once more to resume. Click to pin a measurement. Drag and release to snap. Right-drag for free selection. Shift constrains a square. Command-drag adds a selection.\n\nT changes tolerance. H and V hold distances. Shift-H and Shift-V add guides. Delete clears measurements. Shift-Delete clears guides.\n\nReturn copies dimensions. Command-S saves a screenshot. B keeps the marks visible while you work. Esc clears and closes the overlay."
     )
   }
   @objc func quit() { NSApp.terminate(nil) }
@@ -141,12 +142,14 @@ final class Controller: NSObject, NSApplicationDelegate {
     menu()
     timer?.invalidate()
     for o in overlays {
+      o.frozenHover = o.hover
       o.background = true
       o.active = false
       o.anchor = nil
       o.shooting = false
       o.window?.orderOut(nil)
       o.window?.ignoresMouseEvents = true
+      o.window?.alphaValue = 0.5
       o.window?.orderFrontRegardless()
       o.needsDisplay = true
     }
@@ -155,11 +158,14 @@ final class Controller: NSObject, NSApplicationDelegate {
       GetApplicationEventTarget(), 0, &escape)
   }
   @objc func toggle() {
-    if captureTask != nil || !overlays.isEmpty {
-      close()
-      return
+    if captureTask != nil {
+      captureTask?.cancel()
+      captureTask = nil
+    } else if overlays.isEmpty || background {
+      resume()
+    } else {
+      suspend()
     }
-    resume()
   }
   @objc func resume() {
     guard captureTask == nil else { return }

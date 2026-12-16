@@ -37,10 +37,22 @@
               "Exact display frames without animation")
             pressShortcut()
             for _ in 0..<60 {
-              if overlays.isEmpty { break }
+              if background { break }
               try? await Task.sleep(for: .milliseconds(50))
             }
-            check(overlays.isEmpty && panels.isEmpty, "System shortcut deactivates")
+            check(
+              background && !panels.isEmpty
+                && panels.allSatisfy { $0.ignoresMouseEvents && $0.alphaValue == 0.5 },
+              "System shortcut fades overlay")
+            pressShortcut()
+            for _ in 0..<60 {
+              if !background && captureTask == nil { break }
+              try? await Task.sleep(for: .milliseconds(50))
+            }
+            check(
+              !background && !panels.isEmpty
+                && panels.allSatisfy { !$0.ignoresMouseEvents && $0.alphaValue == 1 },
+              "System shortcut resumes")
           }
           close()
         } else {
@@ -174,12 +186,16 @@
       mouse(.leftMouseDragged, 200, 140, .shift)
       check(o.selection?.size == CGSize(width: 100, height: 100) && o.shift, "Shift drag")
       mouse(.leftMouseUp, 200, 140, .shift)
+      check(o.selection != nil && o.selection?.width == o.selection?.height, "Square after release")
       mouse(.rightMouseDown, 130, 160)
       mouse(.rightMouseDragged, 549, 200)
       mouse(.rightMouseUp, 549, 200)
       check(o.selection?.size == CGSize(width: 419, height: 40), "Free drag")
       mouse(.leftMouseDown, 130, 160)
       mouse(.leftMouseDragged, 549, 200)
+      check(
+        o.selection == CGRect(x: 130, y: 160, width: 419, height: 40),
+        "Drag follows pointer until release")
       mouse(.leftMouseUp, 549, 200)
       check(o.selection == CGRect(x: 135, y: 164, width: 410, height: 32), "Snap")
       key(kVK_Return, "\r")
@@ -278,11 +294,29 @@
       } else {
         check(false, "Blue render")
       }
-      view.pins = [Overlay.Pin(point: view.cursor, bounds: view.distances())]
+      view.pins = [
+        Overlay.Pin(
+          point: CGPoint(x: 60, y: 40), bounds: CGRect(x: 10, y: 10, width: 110, height: 80))
+      ]
+      view.xs = [150]
+      let visible = view.hover
+      let panel = view.window!
+      let testPoint = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
       toggle()
+      try? await Task.sleep(for: .milliseconds(100))
       check(
-        overlays.isEmpty && panels.isEmpty && !background && captureTask == nil,
-        "Repeat shortcut closes all panels")
+        background && panel.isVisible && panel.alphaValue == 0.5 && !panel.isKeyWindow,
+        "Shortcut leaves dimmed panel visible")
+      check(
+        visible != nil && view.frozenHover == visible && view.pins.count == 1 && view.xs == [150]
+          && view.held.count == 1, "Hover, pin, guide and held distance survive")
+      check(
+        panel.ignoresMouseEvents
+          && NSWindow.windowNumber(at: testPoint, belowWindowWithWindowNumber: 0)
+            != panel.windowNumber,
+        "Mouse target passes through")
+      close()
+      check(overlays.isEmpty && panels.isEmpty && escape == nil, "Close removes faded overlay")
       exit(failed ? 1 : 0)
     }
   }

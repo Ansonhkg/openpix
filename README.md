@@ -7,7 +7,8 @@ OpenPix is an open-source screen ruler for macOS. Use it to check the size of a 
 1. Press **⇧⌘F** to open the overlay.
 2. Move the pointer to see the width and height between visible edges.
 3. Click to keep that measurement on screen. Click elsewhere to keep more measurements.
-4. Press **⇧⌘F** again to close the overlay and clear the session.
+4. Press **⇧⌘F** again to leave the measurements visible at 50% opacity. Take a screen or region screenshot, or continue working in the app below.
+5. Press **⇧⌘F** to resume measuring. Press **Escape** to clear the overlay.
 
 ![Two pinned measurements on a sample canvas](Assets/measurements.png)
 
@@ -34,7 +35,7 @@ Quit old copies of OpenPix. Open only the new signed app. Select Measure. Screen
 | --- | --- |
 | Move the pointer | Measure to the nearest visible boundaries on both axes. |
 | Click | Pin the crosshairs and size label at the pointer. |
-| Drag | Snap to object edges and guides. |
+| Drag | Follow the pointer. Snap to object edges and guides only when you release the mouse button. |
 | Right-drag | Select without snapping. |
 | Command-drag | Keep the previous selection and add another. |
 | Hold Space during a drag | Move the selection. |
@@ -46,8 +47,8 @@ Quit old copies of OpenPix. Open only the new signed app. Select Measure. Screen
 | Shift-Delete | Clear guides on this display. |
 | Return | Copy the selected size or pointer distances as `410, 32`. |
 | Command-S | Drag a crop or press Return for the display. Choose a PNG destination in the save dialog. |
-| Command-Shift-F | Open the overlay or close it and clear all measurements. |
-| B | Keep annotations visible while you use the underlying app. Select **Resume measurement** from the menu to refresh the capture. |
+| Command-Shift-F | Open, fade, or resume the overlay. |
+| B | Fade the overlay and pass clicks through to the underlying app. Select **Resume measurement** from the menu to refresh the capture. |
 | Escape | Cancel screenshot mode or close the overlay. |
 
 The menu also controls line color and units. Measurements use points by default. Select **Show physical pixels** for capture pixels. PNG files use the display backing scale.
